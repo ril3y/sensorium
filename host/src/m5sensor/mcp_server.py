@@ -174,6 +174,8 @@ def read_sensors(sensors: list[str] | None = None, avg_ms: int = 50, window_ms: 
            when still), temp_c; averaged over avg_ms.
       battery: voltage, %, charging, USB power.  buttons: pressed state of each button.
       mic: rms_dbfs / peak_dbfs of the last window_ms of sound.
+      chip: temp_c (die temperature, ESP32-S3 only; runs warmer than the room), cpu_mhz,
+           cpu_idle_mhz, fft backend, heap_free / psram_free.
     Sensor ids are those in get_capabilities sensors."""
     d = _dev(device)
     if sensors:
@@ -187,7 +189,8 @@ def read_sensors(sensors: list[str] | None = None, avg_ms: int = 50, window_ms: 
 def configure(mic_rate: int | None = None, mic_gain_db: float | None = None,
               imu_accel_range_g: int | None = None, imu_gyro_range_dps: int | None = None,
               name: str | None = None, screen_brightness: int | None = None,
-              screen_timeout_s: int | None = None, device: str | None = None) -> dict:
+              screen_timeout_s: int | None = None, cpu_idle_mhz: Literal[80, 160, 240] | None = None,
+              device: str | None = None) -> dict:
     """Configure a device. mic_rate: one of sensors.mic.rates (highest frequency analysed is
     rate/2; changing it clears the pre-trigger history). mic_gain_db: codec input gain
     within sensors.mic.gain_range_db (lower it if peaks reach 0 dBFS). imu_accel_range_g:
@@ -196,7 +199,11 @@ def configure(mic_rate: int | None = None, mic_gain_db: float | None = None,
     screen_brightness: 1-100, the level when the screen is on. screen_timeout_s: turn the
     screen off after this many seconds without a button press or host message (0 = never),
     to save battery; any button wakes it. Both are saved on the device and survive power
-    off. To switch the screen off or on right now, use output(screen=...)."""
+    off. To switch the screen off or on right now, use output(screen=...).
+    cpu_idle_mhz: CPU clock after 3 s without work (80 saves the most battery; 240 = always
+    full speed). Requests and captures always run at 240 MHz. Saved on the device;
+    get_capabilities power.cpu lists the options, device_status cpu.seconds_at_mhz shows
+    the effect."""
     d = _dev(device)
     req: dict[str, Any] = {}
     mic = {k: v for k, v in (("rate", mic_rate), ("gain_db", mic_gain_db)) if v is not None}
@@ -211,6 +218,10 @@ def configure(mic_rate: int | None = None, mic_gain_db: float | None = None,
     if name is not None:
         req["device"] = {"name": name}
     scr = {k: v for k, v in (("brightness", screen_brightness), ("timeout_s", screen_timeout_s)) if v is not None}
+    if cpu_idle_mhz is not None:
+        if "cpu" not in d.hello.get("power", {}):
+            raise ValueError(f"{d.id} ({d.board}) has no CPU clock control")
+        req["cpu"] = {"idle_mhz": cpu_idle_mhz}
     if scr:
         if "screen" not in d.hello.get("outputs", {}):
             raise ValueError(f"{d.id} ({d.board}) has no screen")

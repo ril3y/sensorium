@@ -422,13 +422,12 @@ void StatusScreen::updateSpectrum() {
     mean /= kFftN;
     for (size_t i = 0; i < kFftN; ++i) {
         re_[i] = (win_[i] - mean) * (1.0f / 32768.0f) * hann_[i];
-        im_[i] = 0;
     }
-    dsp::fft(re_, im_, kFftN);
+    dsp::realFftPower(re_, im_, kFftN);
     const size_t nb = kFftN / 2 + 1;
     const float norm = 16.0f / ((float)kFftN * kFftN);
     for (size_t k = 0; k < nb; ++k) {
-        float p = (re_[k] * re_[k] + im_[k] * im_[k]) * norm;
+        float p = im_[k] * norm;
         re_[k] = p;                                   // reuse re_ as this frame's power
         smooth_[k] = 0.6f * smooth_[k] + 0.4f * p;    // steadier for the peak readout
     }
@@ -809,11 +808,10 @@ void StatusScreen::updateVibration() {
             float v = (vibRing_[a][(vibPos_ + i) % kFftN] - mean) * scale;   // oldest first
             var += v * v;
             re_[i] = v * hann_[i];
-            im_[i] = 0;
         }
         varSum += var / kFftN;
-        dsp::fft(re_, im_, kFftN);
-        for (size_t k = 0; k < nb; ++k) pw[k] += (re_[k] * re_[k] + im_[k] * im_[k]) * norm;
+        dsp::realFftPower(re_, im_, kFftN);
+        for (size_t k = 0; k < nb; ++k) pw[k] += im_[k] * norm;
     }
     vibRmsG_ = sqrtf(varSum);
     const bool first = !haveVib_;

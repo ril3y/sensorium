@@ -1,4 +1,6 @@
 #include "stream_analyzer.h"
+
+#include <esp_heap_caps.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,8 +24,9 @@ bool StreamAnalyzer::begin(size_t fftSize, bool withSpectrum) {
     if (!isPow2(fftSize)) return false;
 
     seg_ = (int16_t*)malloc(n_ * sizeof(int16_t));
-    re_ = (float*)malloc(n_ * sizeof(float));
-    im_ = (float*)malloc(n_ * sizeof(float));
+    // 16-byte aligned: the ESP32-S3's SIMD FFT requires it.
+    re_ = (float*)heap_caps_aligned_alloc(16, n_ * sizeof(float), MALLOC_CAP_8BIT);
+    im_ = (float*)heap_caps_aligned_alloc(16, n_ * sizeof(float), MALLOC_CAP_8BIT);
     win_ = (float*)malloc(n_ * sizeof(float));
     power_ = (float*)calloc(bins(), sizeof(float));
     if (!seg_ || !re_ || !im_ || !win_ || !power_) {
@@ -70,14 +73,14 @@ void StreamAnalyzer::processSegment() {
     mean /= n_;
     for (size_t i = 0; i < n_; ++i) {
         re_[i] = (float)((seg_[i] - mean) / 32768.0) * win_[i];
-        im_[i] = 0;
     }
-    fft(re_, im_, n_);
+    realFftPower(re_, im_, n_);
     const size_t nb = bins();
+    const float inv = 1.0f / (wsum_ * wsum_);
     for (size_t k = 0; k < nb; ++k) {
-        float mag = sqrtf(re_[k] * re_[k] + im_[k] * im_[k]) / wsum_;
-        if (k != 0 && k != n_ / 2) mag *= 2.0f;     // single-sided
-        power_[k] += mag * mag;
+        float p = im_[k] * inv;
+        if (k != 0 && k != n_ / 2) p *= 4.0f;       // single-sided (amplitude x2)
+        power_[k] += p;
     }
     ++segs_;
 }
@@ -89,8 +92,8 @@ void StreamAnalyzer::finish() {
         for (size_t k = 0; k < bins(); ++k) power_[k] /= segs_;
     }
     free(seg_); seg_ = nullptr;
-    free(re_);  re_ = nullptr;
-    free(im_);  im_ = nullptr;
+    heap_caps_aligned_free(re_);  re_ = nullptr;
+    heap_caps_aligned_free(im_);  im_ = nullptr;
     free(win_); win_ = nullptr;
 }
 

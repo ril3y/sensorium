@@ -20,6 +20,7 @@ public:
     // Shared with the UI's vibration view: IMU captures take it so the two never stream at once.
     void setImuLease(ImuLease* l) { imuLease_ = l; }
     // Links the device listens on, reported by hello (address = e.g. the BLE name).
+    void setGovernor(class CpuGovernor* g) { gov_ = g; }
     void addLink(const char* name, const char* address) {
         if (linkCount_ < kMaxLinks) links_[linkCount_++] = {name, address};
     }
@@ -40,6 +41,8 @@ private:
     void read(JsonDocument& req, JsonDocument& resp);
     void power(JsonDocument& req, JsonDocument& resp);
     void readMicLevel(JsonObject out, uint32_t windowMs);
+    void readChip(JsonObject out);
+    class CpuGovernor* gov_ = nullptr;
     bool micLevelDb(uint32_t windowMs, float& rmsDb, float& peakDb);
 
     // ---- watches (app/watches.cpp) ----

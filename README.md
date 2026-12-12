@@ -38,7 +38,7 @@ application logic lives in the agent or script that calls the tools.
 
 ## Status
 
-Firmware 0.4.0, host 0.3.0, protocol 1. Two boards:
+Firmware 0.5.0, host 0.3.0, protocol 1. Two boards:
 
 | board | env | chip | sensors | notes |
 |---|---|---|---|---|
@@ -128,8 +128,8 @@ Then ask things like:
 | `connect` / `disconnect` | open a link (auto, serial or BLE); returns the capabilities |
 | `get_capabilities` | board, sensors, outputs, power, watch metrics, limits |
 | `device_status` / `battery_status` | uptime, heap, dropped samples, power, screen, last capture, link health |
-| `read_sensors` | instant readings: accel/gyro/tilt, battery and USB voltage, buttons, sound level |
-| `configure` | mic rate and gain, IMU ranges, device name, screen brightness and idle timeout |
+| `read_sensors` | instant readings: accel/gyro/tilt and IMU temperature, battery and USB voltage, buttons, sound level, chip (die temperature on the S3, CPU clock, free memory) |
+| `configure` | mic rate and gain, IMU ranges, device name, screen brightness and idle timeout, idle CPU clock |
 | `capture` | mic or IMU capture plus on-device analysis; `save_raw` also writes a file |
 | `get_spectrum` / `get_stats` | re-analyse the last capture, or take a new one |
 | `get_raw` | raw samples of the last capture to WAV/NPY/CSV, with a .json sidecar |
@@ -166,8 +166,21 @@ with, so results are reproducible. Files go to `$M5SENSOR_DATA_DIR` or `~/.m5sen
  └────────────────────────────────────────────────┘
 ```
 
-- **Acquisition** runs on its own core, so radio traffic never drops samples. Every block is
+- **Cores.** Core 1 runs mic acquisition (top priority) and the screen; core 0 runs the
+  protocol task (requests, captures, analysis, watches), the button scanner and Bluetooth.
+  Radio traffic never drops samples, and drawing never delays a request. Every block is
   timestamped and dropped samples are counted.
+- **FFT.** Spectra use Espressif's esp-dsp FFT (SIMD on the ESP32-S3, assembly on the
+  ESP32) through a real-input wrapper, about 3× faster than the portable C version, which
+  stays as the fallback. `selftest` checks the two against each other and reports both
+  timings: on the StickS3, 553 µs vs 1575 µs at 1024 points, agreeing to −125 dB.
+- **CPU clock.** The prebuilt Arduino core has no automatic frequency scaling, so the
+  firmware switches the clock itself: 240 MHz the moment a request arrives, a capture runs
+  or the vibration view streams, and the idle clock after 3 quiet seconds. The idle clock is
+  80 MHz on the StickS3 by default (`configure cpu.idle_mhz` = 80, 160 or 240; 240 turns
+  scaling off). The StickC Plus defaults to 240 until it's tested. `status` shows
+  `cpu.seconds_at_mhz`, and `reset_reason` (panic, task_watchdog, brownout, …) says why
+  the chip last restarted.
 - **Captures** read the sample ring by index (which is how pre-trigger works) and feed a
   streaming analyser, so their length is limited by time, not RAM.
 - **Frames:** `[A5 5A][ver][type][seq u16][len u16][payload][crc16]` (CRC-16/CCITT-FALSE).
@@ -184,14 +197,14 @@ with, so results are reproducible. Files go to `$M5SENSOR_DATA_DIR` or `~/.m5sen
 | cmd | params | returns |
 |---|---|---|
 | `hello` / `get_caps` | | proto, fw, board, sensors, outputs, links, limits |
-| `status` | | uptime, heap, link, CRC errors, mic (rate, dropped), power, last capture |
-| `configure` | `mic: {rate, gain_db}`, `imu: {accel_range_g, gyro_range_dps}`, `device: {name}`, `screen: {brightness, timeout_s}` | applied config |
+| `status` | | uptime, heap, link, CRC errors, cpu (clock, time at each clock), reset_reason, mic (rate, dropped), power, screen, last capture |
+| `configure` | `mic: {rate, gain_db}`, `imu: {accel_range_g, gyro_range_dps}`, `device: {name}`, `screen: {brightness, timeout_s}`, `cpu: {idle_mhz}` | applied config |
 | `capture` | `sensor` mic/imu, `duration_ms` (≤60000), `pretrigger_ms` (mic), `rate`/`channels` (imu), `outputs` [stats, spectrum, peaks, bands], `fft_size`, `bins`, `agg` max/mean, `top_k`, `min_hz`, `bands` [[lo, hi], …] | capture metadata, config, requested outputs |
 | `analyze` | same output params | outputs for the last capture (any settings if its raw audio is complete, else the same fft_size) |
 | `fetch` | `offset`, `count`, `chunk` | header, then DATA frames (binary mode only) |
 | `mark` | `label` | sample index and time of the marker |
 | `output` | `led`, `beep: {hz, ms}`, `text`, `text_ms`, `style`, `view`, `screen` on/off | current view |
-| `read` | `sensors`, `avg_ms`, `window_ms` | instant readings per sensor |
+| `read` | `sensors` (imu, battery, buttons, mic, chip), `avg_ms`, `window_ms` | instant readings per sensor |
 | `power` | `action` off/restart, `wake` [button, timer, motion], `seconds`, `motion_g`, `motion_ms` | accepted wake sources |
 | `watch` | `action` add/list/remove/clear/rebase, rule params | see [docs/watches.md](docs/watches.md) |
 | `selftest` | | I2C scan, each sensor's presence and identity |
@@ -218,7 +231,9 @@ firmware/                     PlatformIO, Arduino-ESP32
 host/                         Python (uv): mcp 2.3, bleak, pyserial, numpy
   src/m5sensor/               protocol, transport, ble, client, storage, compare,
                               mcp_server, cli
-tools/                        jsonline.py (type commands by hand), ble_check.py
+tools/                        jsonline.py (type commands by hand), ble_check.py,
+                              merge_firmware.py (one flashable image per board)
+.github/workflows/ci.yml      build every board, host tests, releases on v* tags
 docs/m5-sensor-mcp.md         plan, design decisions, milestone status
 docs/watches.md               device-side alerts: metrics, parameters, events
 ```
@@ -267,10 +282,24 @@ nothing else changes.
 ## Development
 
 ```sh
+cd firmware && pio run -e m5sticks3 -e m5stickc_plus      # build every board
 cd host && uv run pytest                              # host tests
 uv --directory host run python ../tools/ble_check.py  # BLE end-to-end check
 python tools/jsonline.py /dev/cu.usbserial-XXXX '{"cmd":"status"}'
 ```
+
+**CI** (`.github/workflows/ci.yml`): every push and pull request builds the firmware for each
+board in the matrix, posts the flash and RAM sizes in the run summary, keeps the images as
+artifacts for 30 days, and runs the host tests. Pushing a tag `vX.Y.Z` also makes a GitHub
+release with one merged image per board. To flash one without PlatformIO:
+
+```sh
+pip install esptool
+esptool.py --chip auto write_flash 0x0 m5sticks3-factory.bin
+```
+
+When adding a board, add its env to the `matrix.env` list in the workflow. The platform and
+libraries are pinned in `platformio.ini` to the versions the firmware is tested with.
 
 <!-- Photos to add in docs/img/ (then remove the comment markers around the image blocks above):
   hero.jpg            stick on a desk or machine, spectrum view showing a tone

@@ -3,7 +3,70 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(ESP_PLATFORM) && __has_include("esp_dsp.h")
+#include "esp_dsp.h"
+#define DSP_HAVE_ESPDSP 1
+#endif
+
 namespace dsp {
+
+namespace {
+bool gFast = false;
+size_t gMaxHalf = 0;   // largest complex FFT the esp-dsp table supports
+}
+
+bool init(size_t maxN) {
+#if DSP_HAVE_ESPDSP
+    if (!gFast && isPow2(maxN) && dsps_fft2r_init_fc32(nullptr, (int)(maxN / 2)) == ESP_OK) {
+        gFast = true;
+        gMaxHalf = maxN / 2;
+    }
+#else
+    (void)maxN;
+#endif
+    return gFast;
+}
+
+const char* fftBackend() { return gFast ? "esp-dsp" : "c"; }
+
+void realFftPower(float* x, float* pw, size_t n, bool allowFast) {
+    const size_t m = n / 2;
+#if DSP_HAVE_ESPDSP
+    if (allowFast && gFast && m >= 8 && m <= gMaxHalf && ((uintptr_t)x & 15) == 0) {
+        // n real samples as m complex ones, z[k] = x[2k] + j x[2k+1], one m-point FFT,
+        // then the standard split: X[k] = E[k] + W^k O[k], W = e^(-j 2 pi / n), where
+        // E = (Z[k] + conj Z[m-k]) / 2 and O = (Z[k] - conj Z[m-k]) / 2j.
+        dsps_fft2r_fc32(x, (int)m);
+        dsps_bit_rev_fc32(x, (int)m);
+        const float step = -2.0f * (float)M_PI / n;
+        float wr = 1, wi = 0;
+        const float dr = cosf(step), di = sinf(step);
+        for (size_t k = 0; k <= m; ++k) {
+            if ((k & 63) == 0) {   // re-seed the rotation so float error can't build up
+                wr = cosf(step * k);
+                wi = sinf(step * k);
+            }
+            const size_t a = k % m, b = (m - k) % m;
+            const float ar = x[2 * a], ai = x[2 * a + 1];
+            const float br = x[2 * b], bi = -x[2 * b + 1];
+            const float er = 0.5f * (ar + br), ei = 0.5f * (ai + bi);
+            const float orr = 0.5f * (ai - bi), oi = -0.5f * (ar - br);
+            const float xr = er + wr * orr - wi * oi;
+            const float xi = ei + wr * oi + wi * orr;
+            pw[k] = xr * xr + xi * xi;
+            const float t = wr * dr - wi * di;
+            wi = wr * di + wi * dr;
+            wr = t;
+        }
+        return;
+    }
+#else
+    (void)allowFast;
+#endif
+    memset(pw, 0, n * sizeof(float));
+    fft(x, pw, n);
+    for (size_t k = 0; k <= m; ++k) pw[k] = x[k] * x[k] + pw[k] * pw[k];
+}
 
 Stats computeStats(const int16_t* x, size_t n) {
     Stats s = {};

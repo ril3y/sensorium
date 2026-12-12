@@ -67,6 +67,7 @@ public:
     void setScreenOn(bool on) override;
     bool screenOn() const override { return !asleep_; }
     void wake() override;
+    bool needsFullSpeed() const override { return vibState_ == kVibRunning; }
     // A debounced button press (from ButtonEvents' task; idx -1 = power key). On a dark
     // screen it only wakes it; otherwise it counts as activity, and button 0 cycles views.
     void buttonPressed(int8_t idx);
@@ -133,7 +134,9 @@ private:
     bool haveAudio_ = false;
 
     // spectrum
-    float re_[kFftN], im_[kFftN], hann_[kFftN];
+    alignas(16) float re_[kFftN];   // aligned for the SIMD FFT
+    alignas(16) float im_[kFftN];
+    float hann_[kFftN];
     float smooth_[kFftN / 2 + 1];
     float barDb_[kBars], capDb_[kBars];
     bool haveSpectrum_ = false;

@@ -18,7 +18,9 @@
 #include "proto/ble_transport.h"
 #include "proto/session.h"
 #include "app/commands.h"
+#include "dsp/dsp.h"
 #include "app/button_events.h"
+#include "app/cpu_governor.h"
 #include "app/identity.h"
 #include "drivers/imu/imu_lease.h"
 #include "ui/status_screen.h"
@@ -29,7 +31,7 @@ namespace {
 constexpr uint32_t kSerialBaud = 750000;
 constexpr int      kAcqCore = 1;
 constexpr int      kProtoCore = 0;
-constexpr int      kUiCore = 0;
+constexpr int      kUiCore = 1;     // with acquisition (top priority there): keeps core 0 for protocol + BLE
 constexpr size_t   kProtoStack = 12288;
 // Heap kept free after the raw capture buffer: the protocol task stack, streaming-analysis
 // scratch for the largest fft_size, and JSON documents / BLE runtime buffers.
@@ -44,6 +46,8 @@ SerialTransport  serialLink(Serial, kSerialBaud);
 #endif
 CommandHandler   handler(board(), audio, captures);
 ImuLease         imuLease;      // IMU FIFO stream: host capture vs. the vibration view
+CpuGovernor      governor;      // CPU clock: full speed with work, lower when idle
+UiOutput*        gUi = nullptr; // the screen, if any
 Session          serialSession(serialLink, handler);
 #if M5_HAS_BLE
 BleTransport     bleLink("m5sensor");
@@ -67,6 +71,9 @@ ButtonEvents buttons(board());
 void protocolTask(void*) {
     static JsonDocument ev;
     for (;;) {
+        // A request arriving: full CPU speed before it is handled.
+        for (Link& l : links)
+            if (l.up && l.transport->available() > 0) governor.boost();
         for (Link& l : links) if (l.up) l.session->poll();
         // Button events go to every link a host is attached to (it spoke the framed
         // protocol and is still collecting), between requests so they never split a reply.
@@ -77,6 +84,7 @@ void protocolTask(void*) {
         while (buttons.poll(ev)) broadcast();
         // Watches (device-side triggers); a triggered capture runs inside this call.
         while (handler.pollWatches(ev)) broadcast();
+        governor.update(gUi && gUi->needsFullSpeed());
         vTaskDelay(1);
     }
 }
@@ -87,6 +95,14 @@ void setup() {
     links[0].up = serialLink.begin();
     board().begin();
     imuLease.begin();
+    dsp::init(2048);
+    // Idle CPU clock: 80 MHz where tested (ESP32-S3); full speed elsewhere until verified.
+#if CONFIG_IDF_TARGET_ESP32S3
+    governor.begin(settingU32("cpu_idle", 80));
+#else
+    governor.begin(settingU32("cpu_idle", 240));
+#endif
+    handler.setGovernor(&governor);   // accelerated FFT tables (largest fft_size), before any task uses them
     handler.setImuLease(&imuLease);
 
     if (Mic* m = board().mic()) {
@@ -120,6 +136,7 @@ void setup() {
         buttons.setPressHook([](void* ui, int8_t idx) { static_cast<StatusScreen*>(ui)->buttonPressed(idx); },
                              &screen);
         handler.setUi(&screen);
+        gUi = &screen;
         screen.start(kUiCore);
 #if M5_HAS_BLE
         if (links[1].up) {   // tell the user what to look for when scanning

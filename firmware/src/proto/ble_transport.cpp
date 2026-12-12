@@ -71,6 +71,8 @@ bool BleTransport::begin() {
     adv->addServiceUUID(ble_uuid::kService);
     adv->setName(devName_);
     adv->enableScanResponse(true);
+    // Advertising interval stays at the NimBLE default. Tried 400-600 ms to save power: macOS
+    // then never got the scan response (no name) and failed to find the device to connect.
     return adv->start();
 }
 
