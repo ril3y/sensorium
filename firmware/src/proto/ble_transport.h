@@ -25,7 +25,7 @@ constexpr const char* kTx      = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";  // dev
 class BleTransport : public Transport {
 public:
     // Advertised name is "<namePrefix>-XXXX" (last two bytes of the BT MAC).
-    explicit BleTransport(const char* namePrefix = "m5sensor") : prefix_(namePrefix) {}
+    explicit BleTransport(const char* namePrefix = "sensorium") : prefix_(namePrefix) {}
 
     const char* name() const override { return "ble"; }
     bool begin() override;

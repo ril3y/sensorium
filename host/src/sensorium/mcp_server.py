@@ -1,4 +1,4 @@
-"""MCP server exposing sensor nodes as generic tools (docs/m5-sensor-mcp.md section 8).
+"""MCP server exposing sensor nodes as generic tools (docs/project-plan.md section 8).
 
 One server, any number of nodes, any board: each node describes itself (hello), and tools
 check requests against that description, so the server has no per-board code (devices.py).
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver import Image, MCPServer
 
 from . import storage
 from .client import DeviceError
@@ -18,7 +18,7 @@ from .devices import Device, DeviceManager, auto_connect
 from .transport import DEFAULT_BAUD
 
 mcp = MCPServer(
-    "m5sensor",
+    "sensorium",
     instructions=(
         "Physical-world sensor nodes (small ESP32 boards) for measuring real things: sound, "
         "motion/tilt, battery. Several nodes can be connected at once, over USB or BLE (no "
@@ -26,7 +26,7 @@ mcp = MCPServer(
         "Boards differ: each node reports its own sensors, outputs and power features, so "
         "check before use. connect returns a summary per device; get_capabilities(device) has "
         "the full description (sensor ops, rates, ranges, limits).\n"
-        "Selecting a device: every tool takes device= (id like m5sensor-C64A, the user-set "
+        "Selecting a device: every tool takes device= (id like sensorium-C64A, the user-set "
         "name, the port/address, or a board id like m5sticks3). It can be omitted when only "
         "one device is connected.\n"
         "Workflow: connect (no arguments connects every USB node, else the BLE nodes in range) "
@@ -48,8 +48,11 @@ mcp = MCPServer(
         "Buttons: button presses arrive as events; button_events returns them, or waits for "
         "one (e.g. 'press A when the machine is running'). "
         "output beeps (buzzer or speaker), drives an LED, shows a text banner or switches the "
-        "screen view (level, spectrum, motion, vibration: whichever the board has). power can switch a node off and have it wake on a button, a timer or "
-        "motion. Application logic belongs to the caller; the nodes only measure."
+        "screen view (level, spectrum, motion, vibration: whichever the board has); screenshot "
+        "returns an image of what the screen shows. power can switch a node off and have it "
+        "wake on a button, a timer or motion. Application logic belongs to the caller; the "
+        "nodes only measure: take a baseline of the normal state before judging a reading. "
+        "Sound levels are relative dBFS, not calibrated SPL."
     ),
 )
 
@@ -82,7 +85,7 @@ def _tag(d: Device, r: dict) -> dict:
 def list_devices(include_ble: bool = True, ble_timeout: float = 4.0) -> dict:
     """Connected devices (with a summary of their sensors) and devices that could be
     connected: USB serial ports, plus BLE nodes advertising nearby (scan takes ble_timeout
-    seconds). Available entries with likely_m5=true are probably sensor nodes; pass their
+    seconds). Available entries with likely_node=true are probably sensor nodes; pass their
     address to connect."""
     out: dict[str, Any] = {
         "connected": [d.summary() for d in devices.all()],
@@ -109,7 +112,7 @@ def connect(address: str | None = None,
     their ops, outputs, power features).
 
     address: a serial port (/dev/cu.usbserial-..., /dev/cu.usbmodem...), a BLE name
-    (m5sensor-XXXX) or BLE address. With no address, connects every USB node found; if
+    (sensorium-XXXX) or BLE address. With no address, connects every USB node found; if
     there is none, the BLE nodes in range ("serial"/"ble" restrict the search). Devices
     already connected stay connected; the same node is never opened twice."""
     if address is None:
@@ -470,6 +473,23 @@ def output(
     if screen is not None:
         req["screen"] = screen
     return _tag(d, _clean(d.client.request("output", **req)))
+
+
+@mcp.tool()
+def screenshot(save: bool = False, path: str | None = None, scale: int = 2,
+               device: str | None = None) -> list:
+    """Look at the device's screen: returns the image of what it currently shows (the
+    active view, any text banner), even while the backlight is off. Use it to check what a
+    person standing at the device sees. scale enlarges the small screen (nearest
+    neighbour). save=True (or a path) also writes a PNG and reports where.
+    get_capabilities outputs.screenshot says whether the board supports it."""
+    d = _dev(device)
+    rgb, meta = d.client.screenshot()
+    png = storage.png_bytes(rgb, max(1, min(scale, 8)))
+    info = {"device": d.name, "width": meta["width"], "height": meta["height"], "view": meta.get("view")}
+    if save or path:
+        info["path"] = str(storage.save_screenshot(rgb, path, max(1, min(scale, 8)), d.name))
+    return [Image(data=png, format="png"), info]
 
 
 @mcp.tool()

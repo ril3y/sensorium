@@ -180,6 +180,37 @@ class DeviceClient:
                             duration_ms=duration_ms, pretrigger_ms=pretrigger_ms, **params)
 
     # ---- raw fetch -------------------------------------------------------
+    def screenshot(self, timeout: float = 20.0) -> tuple[np.ndarray, dict]:
+        """What the device screen shows, as an (height, width, 3) uint8 RGB array. The device
+        keeps a RAM copy of its display (boards with PSRAM; see hello outputs.screenshot)."""
+        with self._lock:
+            seq, q = self._send("screenshot", {})
+            try:
+                meta = self._wait_response(q, 5.0)
+                if not meta.get("ok"):
+                    raise DeviceError(meta.get("error", "screenshot failed"))
+                w, h = int(meta["width"]), int(meta["height"])
+                img = np.zeros((h, w), dtype=np.uint16)
+                have, deadline = 0, time.time() + timeout
+                while have < h and time.time() < deadline:
+                    try:
+                        f = q.get(timeout=max(0.01, deadline - time.time()))
+                    except queue.Empty:
+                        break
+                    if f.type != MsgType.DATA or len(f.payload) < 8:
+                        continue
+                    shot, row = struct.unpack_from("<II", f.payload)
+                    if shot != meta["id"]:
+                        continue
+                    px = np.frombuffer(f.payload, dtype=">u2", offset=8).reshape(-1, w)
+                    img[row:row + len(px)] = px
+                    have += len(px)
+            finally:
+                self._waiting.pop(seq, None)
+        if have < h:
+            raise DeviceError(f"screenshot incomplete ({have} of {h} rows)")
+        return rgb565_to_rgb(img), meta
+
     def _fetch_range(self, offset: int, count: int, got: dict[int, np.ndarray]) -> dict:
         with self._lock:
             seq, q = self._send("fetch", {"offset": offset, "count": count})
@@ -236,6 +267,13 @@ class DeviceClient:
             raise DeviceError(f"fetch incomplete, missing {missing}")
         data = np.concatenate([got[k] for k in sorted(got)])[:total]
         return data, meta
+
+
+def rgb565_to_rgb(px: np.ndarray) -> np.ndarray:
+    """RGB565 values to 8-bit RGB (bit replication, so full scale stays 255)."""
+    px = px.astype(np.uint32)
+    r, g, b = (px >> 11) & 0x1F, (px >> 5) & 0x3F, px & 0x1F
+    return np.stack([(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)], axis=-1).astype(np.uint8)
 
 
 def _missing_ranges(got: dict[int, np.ndarray], total: int) -> list[tuple[int, int]]:

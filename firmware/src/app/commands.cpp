@@ -13,6 +13,7 @@
 #include "version.h"
 #include "hal/board.h"
 #include "drivers/power/power.h"
+#include "drivers/display/display.h"
 #include "drivers/mic/mic.h"
 #include "drivers/imu/imu.h"
 #include "drivers/imu/imu_lease.h"
@@ -55,6 +56,7 @@ void CommandHandler::handle(Session& s, JsonDocument& req, JsonDocument& resp) {
     else if (!strcmp(cmd, "capture"))   capture(req, resp);
     else if (!strcmp(cmd, "analyze"))   analyze(req, resp);
     else if (!strcmp(cmd, "fetch"))     fetch(s, req, resp);
+    else if (!strcmp(cmd, "screenshot")) screenshot(s, resp);
     else if (!strcmp(cmd, "mark"))      mark(req, resp);
     else if (!strcmp(cmd, "output"))    output(req, resp);
     else if (!strcmp(cmd, "read"))      read(req, resp);
@@ -181,6 +183,7 @@ void CommandHandler::hello(JsonDocument& resp) {
         sc["brightness"] = ui_->screenBrightness();
         sc["timeout_s"] = ui_->screenTimeoutS();
     }
+    outs["screenshot"] = board_.display() && board_.display()->canSnapshot();
 
     JsonObject pw = resp["power"].to<JsonObject>();
     uint32_t ws = board_.powerOffWakeSources();
@@ -805,6 +808,37 @@ void CommandHandler::fetch(Session& s, JsonDocument& req, JsonDocument& resp) {
         memcpy(buf + 8, cap_.samples() + o * ch, n * ch * 2);
         if (!s.sendData(buf, 8 + n * ch * 2)) break;   // host gone: don't stall the other links
     }
+}
+
+void CommandHandler::screenshot(Session& s, JsonDocument& resp) {
+    Display* d = board_.display();
+    if (!d) return error(resp, "no display");
+    if (!d->canSnapshot()) return error(resp, "screenshots need PSRAM, which this board lacks");
+    if (!s.framed()) return error(resp, "screenshot needs framed mode (binary)");
+    const size_t w = d->width(), h = d->height(), rowBytes = w * 2, bytes = rowBytes * h;
+    const size_t rows = (proto::kMaxPayload - 8) / rowBytes;   // rows per DATA frame
+    uint8_t* img = (uint8_t*)heap_caps_malloc(bytes + 8 + rows * rowBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!img) return error(resp, "out of memory");
+    d->snapshot(img, bytes);   // consistent copy, so the UI keeps drawing while we send
+    uint8_t* buf = img + bytes;
+    const uint32_t id = ++shotId_;
+    resp["id"] = id;
+    resp["width"] = w;
+    resp["height"] = h;
+    resp["format"] = "rgb565be";
+    resp["rows_per_frame"] = rows;
+    resp["frames"] = (h + rows - 1) / rows;
+    if (ui_) resp["view"] = ui_->viewName();
+    s.sendResponse(resp);
+    // DATA payload: [id u32 LE][first row u32 LE][rows of RGB565, high byte first]
+    for (uint32_t r = 0; r < h; r += rows) {
+        const size_t n = (h - r) < rows ? (h - r) : rows;
+        memcpy(buf, &id, 4);
+        memcpy(buf + 4, &r, 4);
+        memcpy(buf + 8, img + r * rowBytes, n * rowBytes);
+        if (!s.sendData(buf, 8 + n * rowBytes)) break;
+    }
+    heap_caps_free(img);
 }
 
 void CommandHandler::mark(JsonDocument& req, JsonDocument& resp) {

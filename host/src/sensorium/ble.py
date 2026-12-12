@@ -21,7 +21,7 @@ from bleak import BleakClient, BleakScanner
 SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
 RX_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"   # host -> device (write)
 TX_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"   # device -> host (notify)
-NAME_PREFIX = "m5sensor"
+NAME_PREFIX = "sensorium"
 
 
 _bt_checked = False
@@ -72,7 +72,7 @@ class _Loop:
         with cls._lock:
             if cls._loop is None:
                 cls._loop = asyncio.new_event_loop()
-                threading.Thread(target=cls._loop.run_forever, name="m5sensor-ble",
+                threading.Thread(target=cls._loop.run_forever, name="sensorium-ble",
                                  daemon=True).start()
             return cls._loop
 
@@ -94,7 +94,7 @@ class BleFound:
 
 
 def scan(timeout: float = 4.0) -> list[BleFound]:
-    """Sensor nodes advertising the service (or the m5sensor name), strongest first."""
+    """Sensor nodes advertising the service (or the sensorium name), strongest first."""
     async def _scan() -> list[BleFound]:
         found = await BleakScanner.discover(timeout=timeout, return_adv=True)
         out = []
@@ -128,7 +128,7 @@ class BleLink:
         _Loop.run(self._open(), self.connect_timeout + 5)
 
     async def _open(self) -> None:
-        # Accept either an address/UUID or an advertised name ("m5sensor-C64A").
+        # Accept either an address/UUID or an advertised name ("sensorium-C64A").
         target = self.address
         if target.startswith(NAME_PREFIX):
             # Match the advertised local name too: macOS often has no cached device name.

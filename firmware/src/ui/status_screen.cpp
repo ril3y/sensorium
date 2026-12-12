@@ -327,7 +327,7 @@ void StatusScreen::drawChrome() {
     d_.startWrite();
     d_.fillScreen(BG);
     d_.fillRect(0, 0, W, 20, HEADER_BG);
-    d_.drawText(4, 2, "M5 SENSOR", WHITE, HEADER_BG, 2);
+    d_.drawText(4, 2, "SENSORIUM", WHITE, HEADER_BG, 2);
     d_.drawText(116, 8, "v" FW_VERSION, GREY, HEADER_BG, 1);
     d_.fillRect(0, 116, W, 1, DIM);
     d_.endWrite();

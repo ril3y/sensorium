@@ -1,5 +1,5 @@
 #pragma once
-// The device command set (docs/m5-sensor-mcp.md section 7.1), transport-independent.
+// The device command set (docs/project-plan.md section 7.1), transport-independent.
 
 #include "proto/session.h"
 #include "capture/capture_engine.h"
@@ -36,6 +36,8 @@ private:
     void capture(JsonDocument& req, JsonDocument& resp);
     void analyze(JsonDocument& req, JsonDocument& resp);
     void fetch(Session& s, JsonDocument& req, JsonDocument& resp);
+    void screenshot(Session& s, JsonDocument& resp);
+    uint32_t shotId_ = 0;
     void mark(JsonDocument& req, JsonDocument& resp);
     void output(JsonDocument& req, JsonDocument& resp);
     void read(JsonDocument& req, JsonDocument& resp);

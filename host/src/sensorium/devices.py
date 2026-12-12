@@ -4,7 +4,7 @@ The server holds no per-board knowledge. Each node describes itself in its hello
 (device id and name, sensors and what each supports, outputs, power features, limits), and
 tools check requests against that description. A new board therefore needs firmware only.
 
-Devices are keyed by the stable id from hello ("m5sensor-XXXX", also the BLE name), so the
+Devices are keyed by the stable id from hello ("sensorium-XXXX", also the BLE name), so the
 same node is recognised over USB and BLE. Tools take an optional `device` selector: the id,
 the user-set name, the address/port, or a board id when only one such board is connected.
 With exactly one device connected, the selector can be omitted.
@@ -161,7 +161,7 @@ def auto_connect(mgr: DeviceManager, transport: str = "auto",
     failed: list[dict[str, Any]] = []
     cands: list[DeviceInfo] = []
     if transport in ("auto", "serial"):
-        cands = [d for d in mgr.candidates() if d.likely_m5]
+        cands = [d for d in mgr.candidates() if d.likely_node]
     if not cands and transport in ("auto", "ble"):
         cands = mgr.candidates(serial_ports=False, ble=True, ble_timeout=ble_timeout)
     for info in cands:

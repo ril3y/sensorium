@@ -1,4 +1,4 @@
-# M5 Sensor MCP — Project Plan
+# Sensorium — Project Plan
 
 A generic, wireless sensor node plus an MCP server that lets any agent or harness ask for acceleration, gyro, audio and battery data, raw or pre-processed. Inspired by Sinnes.ai's Vibration Sense, but **not tied to any one machine or use case**. Application logic (laser focus, stall detection, bite detection) lives in the client, never in the firmware.
 

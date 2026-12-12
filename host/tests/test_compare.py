@@ -1,5 +1,5 @@
-from m5sensor.client import _missing_ranges
-from m5sensor.compare import compare_results
+from sensorium.client import _missing_ranges
+from sensorium.compare import compare_results
 import numpy as np
 
 

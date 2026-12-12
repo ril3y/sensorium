@@ -17,7 +17,7 @@ class DeviceInfo:
     transport: str        # "serial" | "ble" | "wifi"
     address: str          # port path, BLE address, host:port
     description: str
-    likely_m5: bool
+    likely_node: bool
 
 
 class Transport(ABC):
@@ -90,7 +90,7 @@ class SerialTransport(Transport):
 
 class BleTransport(Transport):
     """BLE GATT link (see ble.py). address: BLE address (macOS: CoreBluetooth UUID) or the
-    advertised name, e.g. "m5sensor-C64A"."""
+    advertised name, e.g. "sensorium-C64A"."""
 
     name = "ble"
 
@@ -142,7 +142,7 @@ def discover(serial_ports: bool = True, ble: bool = False, ble_timeout: float = 
         for f in scan(ble_timeout):
             rssi = f" rssi {f.rssi} dBm" if f.rssi is not None else ""
             found.append(DeviceInfo("ble", f.name or f.address, f"{f.name} ({f.address}){rssi}", True))
-    found.sort(key=lambda d: not d.likely_m5)
+    found.sort(key=lambda d: not d.likely_node)
     return found
 
 

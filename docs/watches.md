@@ -46,8 +46,8 @@ remove_watch(rebase=True)       # tilt watches: "where it is now" becomes the re
 The same rules from a script, through the host library:
 
 ```python
-from m5sensor.client import DeviceClient
-from m5sensor.transport import SerialTransport
+from sensorium.client import DeviceClient
+from sensorium.transport import SerialTransport
 
 c = DeviceClient(SerialTransport("/dev/cu.usbmodem211201")); c.open()
 c.request("watch", action="add", metric="peak_db", threshold=-20, name="bang",
@@ -187,4 +187,4 @@ Events (sent unsolicited on every framed, connected link):
 `error` instead of `result`; if the result was too large, it has `truncated` and `capture`.
 
 Code: `firmware/src/app/watches.cpp` (rules, evaluation, events) and
-`host/src/m5sensor/mcp_server.py` (`watch`, `list_watches`, `remove_watch`, `wait_for_alert`).
+`host/src/sensorium/mcp_server.py` (`watch`, `list_watches`, `remove_watch`, `wait_for_alert`).

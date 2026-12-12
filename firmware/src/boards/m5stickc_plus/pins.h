@@ -1,7 +1,7 @@
 #pragma once
 // M5StickC Plus / Plus SE pin map (NOT Plus2). The SE variant has no MPU6886 fitted;
 // the board code probes for it and reports imu() == nullptr when absent.
-// TODO (bring-up checklist, docs/m5-sensor-mcp.md 3.1): verify against the schematic.
+// TODO (bring-up checklist, docs/project-plan.md 3.1): verify against the schematic.
 
 namespace m5stickc_plus {
 

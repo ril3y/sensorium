@@ -3,7 +3,7 @@
 // Device identity reported to hosts. The id is stable and the same over every link (it is
 // also the BLE name); the label is a user-chosen name kept in flash (NVS).
 
-const char* deviceId();                 // "m5sensor-XXXX" from the MAC
+const char* deviceId();                 // "sensorium-XXXX" from the MAC
 const char* deviceLabel();              // user label, or the id if none is set
 bool setDeviceLabel(const char* label); // "" clears it; max 31 chars
 

@@ -4,8 +4,8 @@ permission:  uv --directory host run python ../tools/ble_check.py [name-or-addre
 import sys
 import time
 
-from m5sensor.client import DeviceClient
-from m5sensor.transport import discover, open_transport
+from sensorium.client import DeviceClient
+from sensorium.transport import discover, open_transport
 
 target = sys.argv[1] if len(sys.argv) > 1 else None
 if target is None:

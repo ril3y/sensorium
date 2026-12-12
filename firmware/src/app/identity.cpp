@@ -14,9 +14,9 @@ void load() {
     if (gLoaded) return;
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_BT);
-    snprintf(gId, sizeof gId, "m5sensor-%02X%02X", mac[4], mac[5]);
+    snprintf(gId, sizeof gId, "sensorium-%02X%02X", mac[4], mac[5]);
     Preferences p;
-    if (p.begin("m5ai", true)) {
+    if (p.begin("sensorium", true)) {
         p.getString("label", gLabel, sizeof gLabel);
         p.end();
     }
@@ -35,7 +35,7 @@ bool setDeviceLabel(const char* label) {
     load();
     if (!label || strlen(label) >= sizeof gLabel) return false;
     Preferences p;
-    if (!p.begin("m5ai", false)) return false;
+    if (!p.begin("sensorium", false)) return false;
     bool ok = label[0] ? p.putString("label", label) > 0 : p.remove("label") || true;
     p.end();
     if (ok) strlcpy(gLabel, label, sizeof gLabel);
@@ -44,7 +44,7 @@ bool setDeviceLabel(const char* label) {
 
 uint32_t settingU32(const char* key, uint32_t def) {
     Preferences p;
-    if (!p.begin("m5ai", true)) return def;
+    if (!p.begin("sensorium", true)) return def;
     uint32_t v = p.getUInt(key, def);
     p.end();
     return v;
@@ -52,7 +52,7 @@ uint32_t settingU32(const char* key, uint32_t def) {
 
 bool setSettingU32(const char* key, uint32_t value) {
     Preferences p;
-    if (!p.begin("m5ai", false)) return false;
+    if (!p.begin("sensorium", false)) return false;
     bool ok = p.putUInt(key, value) > 0;
     p.end();
     return ok;

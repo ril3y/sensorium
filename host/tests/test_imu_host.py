@@ -3,8 +3,8 @@ import csv
 
 import numpy as np
 
-from m5sensor import storage
-from m5sensor.compare import compare_results
+from sensorium import storage
+from sensorium.compare import compare_results
 
 
 def _axis(rms, peak_hz, peak_db):

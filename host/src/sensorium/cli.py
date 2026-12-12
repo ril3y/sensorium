@@ -1,4 +1,4 @@
-"""Small CLI for bench use: m5sensor [--port P | --ble [NAME]] list|hello|status|read|capture|raw|selftest|beep|text|view|name|power"""
+"""Small CLI for bench use: sensorium [--port P | --ble [NAME]] list|hello|status|read|capture|raw|selftest|beep|text|view|name|power"""
 from __future__ import annotations
 
 import argparse
@@ -10,7 +10,7 @@ from .transport import DEFAULT_BAUD, discover, open_transport
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(prog="m5sensor")
+    ap = argparse.ArgumentParser(prog="sensorium")
     ap.add_argument("--port")
     ap.add_argument("--baud", type=int, default=DEFAULT_BAUD)
     ap.add_argument("--ble", nargs="?", const="", metavar="NAME",
@@ -39,7 +39,10 @@ def main() -> None:
     t.add_argument("--ms", type=int, default=5000, help="0 = until replaced")
     t.add_argument("--style", default="info", choices=["info", "ok", "warn", "error"])
     v = sub.add_parser("view", help="switch the device screen view")
-    v.add_argument("name", choices=["level", "spectrum"])
+    v.add_argument("name", choices=["level", "spectrum", "motion", "vibration"])
+    sh = sub.add_parser("screenshot", help="save what the device screen shows as PNG")
+    sh.add_argument("path", nargs="?", help="output file (default: a new file in the data folder)")
+    sh.add_argument("--scale", type=int, default=2, help="enlarge by this factor (default 2)")
     rd = sub.add_parser("read", help="instantaneous sensor readings")
     rd.add_argument("sensors", nargs="*", help="sensor ids (default: all readable)")
     nm = sub.add_parser("name", help="set the device's stored name ('' clears)")
@@ -53,7 +56,7 @@ def main() -> None:
 
     if a.cmd == "list":
         for d in discover(ble=not a.no_ble):
-            print(("* " if d.likely_m5 else "  ") + f"{d.transport:6} {d.address}  {d.description}")
+            print(("* " if d.likely_node else "  ") + f"{d.transport:6} {d.address}  {d.description}")
         return
 
     if a.ble is not None:
@@ -62,7 +65,7 @@ def main() -> None:
             ap.error("no BLE sensor node in range")
         transport = open_transport("ble", addr)
     else:
-        port = a.port or next((d.address for d in discover() if d.likely_m5), None)
+        port = a.port or next((d.address for d in discover() if d.likely_node), None)
         if not port:
             ap.error("no device found; pass --port or --ble")
         transport = open_transport("serial", port, baud=a.baud)
@@ -87,6 +90,11 @@ def main() -> None:
             out = dev.request("output", text=a.message, text_ms=a.ms, style=a.style)
         elif a.cmd == "view":
             out = dev.request("output", view=a.name)
+        elif a.cmd == "screenshot":
+            from .storage import save_screenshot
+            rgb, meta = dev.screenshot()
+            out = {"path": str(save_screenshot(rgb, a.path, a.scale, dev.hello["device"]["id"])),
+                   "width": meta["width"], "height": meta["height"], "view": meta.get("view")}
         elif a.cmd == "read":
             out = dev.request("read", sensors=a.sensors or None)
         elif a.cmd == "name":

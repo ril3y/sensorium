@@ -2,6 +2,7 @@
 // Abstract small colour display. Just the primitives the status UI needs; boards
 // without a screen return nullptr from Board::display().
 
+#include <stddef.h>
 #include <stdint.h>
 
 // RGB565 helper.
@@ -29,5 +30,11 @@ public:
     // redrawing text in place does not flicker (pad strings to a fixed width).
     virtual void drawText(int x, int y, const char* s, uint16_t fg, uint16_t bg, uint8_t size = 1) = 0;
     static constexpr int textWidth(int chars, uint8_t size) { return chars * 6 * size; }
+
+    // Screenshots. These panels can't be read back (no MISO), so a driver may keep a RAM
+    // copy of everything it draws. snapshot() copies width()*height() RGB565 pixels,
+    // row-major, high byte first, into dst (len bytes); false if there is no copy.
+    virtual bool canSnapshot() const { return false; }
+    virtual bool snapshot(uint8_t* dst, size_t len) { (void)dst; (void)len; return false; }
     static constexpr int textHeight(uint8_t size) { return 8 * size; }
 };

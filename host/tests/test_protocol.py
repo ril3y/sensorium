@@ -1,7 +1,7 @@
 import os
 import random
 
-from m5sensor.protocol import FrameDecoder, MsgType, crc16, encode
+from sensorium.protocol import FrameDecoder, MsgType, crc16, encode
 
 
 def test_crc_known_vector():
@@ -35,7 +35,7 @@ def test_corrupted_frame_is_dropped_and_decoder_resyncs():
 def test_fetch_of_analysis_only_capture_returns_empty_array():
     # A capture with no raw buffer reports count 0: fetch must return an empty array.
     import numpy as np
-    from m5sensor.client import DeviceClient
+    from sensorium.client import DeviceClient
 
     class Fake(DeviceClient):
         def __init__(self):
@@ -50,8 +50,8 @@ def test_fetch_of_analysis_only_capture_returns_empty_array():
 
 def test_save_raw_unique_default_names_and_real_npy_path(tmp_path, monkeypatch):
     import numpy as np
-    from m5sensor import storage
-    monkeypatch.setenv("M5SENSOR_DATA_DIR", str(tmp_path))
+    from sensorium import storage
+    monkeypatch.setenv("SENSORIUM_DATA_DIR", str(tmp_path))
     x = np.arange(10, dtype=np.int16)
     a = storage.save_raw(x, 1000, "wav", None, {"device": "dev-A", "capture_id": 1})
     b = storage.save_raw(x, 1000, "wav", None, {"device": "dev-A", "capture_id": 1})
@@ -62,7 +62,7 @@ def test_save_raw_unique_default_names_and_real_npy_path(tmp_path, monkeypatch):
 
 
 def test_send_failure_does_not_leave_a_waiter():
-    from m5sensor.client import DeviceClient
+    from sensorium.client import DeviceClient
 
     class BadT:
         def write(self, b):
@@ -83,8 +83,8 @@ def test_send_failure_does_not_leave_a_waiter():
 def test_save_raw_concurrent_default_names_never_collide(tmp_path, monkeypatch):
     import threading
     import numpy as np
-    from m5sensor import storage
-    monkeypatch.setenv("M5SENSOR_DATA_DIR", str(tmp_path))
+    from sensorium import storage
+    monkeypatch.setenv("SENSORIUM_DATA_DIR", str(tmp_path))
     x = np.arange(100, dtype=np.int16)
     out, start = [], threading.Barrier(8)
 
@@ -100,8 +100,8 @@ def test_save_raw_concurrent_default_names_never_collide(tmp_path, monkeypatch):
 
 def test_save_raw_skips_orphan_sidecar(tmp_path, monkeypatch):
     import numpy as np
-    from m5sensor import storage
-    monkeypatch.setenv("M5SENSOR_DATA_DIR", str(tmp_path))
+    from sensorium import storage
+    monkeypatch.setenv("SENSORIUM_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(storage.time, "strftime", lambda f, *a: "20260101_000000")
     real = storage.save_raw(np.zeros(4, np.int16), 1000, "wav", None, {"device": "d", "capture_id": 9})
     orphan = real.with_suffix(real.suffix + ".json")
@@ -113,7 +113,23 @@ def test_save_raw_skips_orphan_sidecar(tmp_path, monkeypatch):
 
 def test_save_raw_without_meta_writes_no_sidecar(tmp_path, monkeypatch):
     import numpy as np
-    from m5sensor import storage
-    monkeypatch.setenv("M5SENSOR_DATA_DIR", str(tmp_path))
+    from sensorium import storage
+    monkeypatch.setenv("SENSORIUM_DATA_DIR", str(tmp_path))
     p = storage.save_raw(np.zeros(4, np.int16), 1000, "wav")
     assert p.exists() and not p.with_suffix(p.suffix + ".json").exists()
+
+
+def test_png_and_rgb565_conversion(tmp_path):
+    import zlib
+    import numpy as np
+    from sensorium.client import rgb565_to_rgb
+    from sensorium.storage import png_bytes
+    rgb = rgb565_to_rgb(np.array([[0xFFFF, 0xF800, 0x07E0, 0x001F, 0x0000]], dtype=np.uint16))
+    assert rgb.tolist() == [[[255, 255, 255], [255, 0, 0], [0, 255, 0], [0, 0, 255], [0, 0, 0]]]
+    png = png_bytes(rgb, scale=2)
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    w, h = int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+    assert (w, h) == (10, 2)
+    idat = png[33 + 8:]   # after IHDR chunk + IDAT length/type
+    raw = zlib.decompress(idat[:int.from_bytes(png[33:37], "big")])
+    assert len(raw) == h * (1 + w * 3)

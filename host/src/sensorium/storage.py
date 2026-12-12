@@ -1,4 +1,4 @@
-"""Host-side files: raw captures and baselines. Location: $M5SENSOR_DATA_DIR or ~/.m5sensor."""
+"""Host-side files: raw captures and baselines. Location: $SENSORIUM_DATA_DIR or ~/.sensorium."""
 from __future__ import annotations
 
 import json
@@ -12,7 +12,7 @@ import numpy as np
 
 
 def data_dir() -> Path:
-    d = Path(os.environ.get("M5SENSOR_DATA_DIR", Path.home() / ".m5sensor"))
+    d = Path(os.environ.get("SENSORIUM_DATA_DIR", Path.home() / ".sensorium"))
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -137,3 +137,36 @@ def list_baselines() -> list[dict]:
         except (ValueError, KeyError):
             continue
     return out
+
+
+# ---- images ------------------------------------------------------------------
+
+def png_bytes(rgb: np.ndarray, scale: int = 1) -> bytes:
+    """Encode an (h, w, 3) uint8 array as PNG (no imaging library needed). scale > 1
+    enlarges it with nearest-neighbour pixels, which keeps small screens crisp."""
+    import struct
+    import zlib
+    if scale > 1:
+        rgb = rgb.repeat(scale, axis=0).repeat(scale, axis=1)
+    h, w, _ = rgb.shape
+    raw = b"".join(b"\x00" + rgb[y].tobytes() for y in range(h))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def save_screenshot(rgb: np.ndarray, path: str | None = None, scale: int = 1,
+                    device: str = "device") -> Path:
+    """Save a screenshot as PNG; by default a new file under <data dir>/screenshots."""
+    if path:
+        p = Path(path).expanduser()
+        p.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        d = data_dir() / "screenshots"
+        d.mkdir(parents=True, exist_ok=True)
+        p = _reserve(d, f"screen_{time.strftime('%Y%m%d_%H%M%S')}_{_safe(device)}", "png", sidecar=False)
+    p.write_bytes(png_bytes(rgb, scale))
+    return p

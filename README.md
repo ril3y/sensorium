@@ -1,4 +1,4 @@
-# m5ai: real-world sensing for AI agents
+# Sensorium: real-world sensing for AI agents
 
 **Give an agent ears and a sense of touch.** A small wireless sensor node clips onto a machine,
 a desk or a rod and measures the physical world: sound, vibration, motion and tilt, buttons
@@ -6,9 +6,10 @@ and battery. An MCP server turns it into tools any agent can call: *"capture 2 s
 tell me the dominant frequency"*, *"compare this motor to yesterday's baseline"*, *"tell me
 if it gets knocked over"*, *"beep and show 'done'"*.
 
-<!-- PHOTO: docs/img/hero.jpg  (the stick on a desk or a machine, screen showing the spectrum view)
-![m5ai sensor node](docs/img/hero.jpg)
--->
+![The status screen, spectrum view](docs/img/screen-spectrum.png)
+
+**Agents:** read [AGENTS.md](AGENTS.md). It explains how to connect over USB or Bluetooth, what
+each sensor and tool does, and recipes for common jobs.
 
 The device only measures; it knows nothing about lasers, motors or fishing rods. The
 application logic lives in the agent or script that calls the tools.
@@ -38,22 +39,26 @@ application logic lives in the agent or script that calls the tools.
 
 ## Status
 
-Firmware 0.5.0, host 0.3.0, protocol 1. Two boards:
+Firmware 0.5.0, host 0.4.0, protocol 1. Two boards:
 
 | board | env | chip | sensors | notes |
 |---|---|---|---|---|
 | **M5StickS3** (primary) | `m5sticks3` | ESP32-S3, 8 MB PSRAM | ES8311 mic + speaker, BMI270 IMU, M5PM1 power chip, buttons A, B, power | USB-Serial/JTAG link, power-off with timer/motion wake |
 | M5StickC Plus SE | `m5stickc_plus` | ESP32-PICO-D4 | SPM1423 PDM mic, buzzer, AXP192 | the SE variant has no IMU |
 
-Plan, design decisions and milestone history: [docs/m5-sensor-mcp.md](docs/m5-sensor-mcp.md).
+Plan, design decisions and milestone history: [docs/project-plan.md](docs/project-plan.md).
 
 ## The screen
 
-<!-- PHOTOS: docs/img/screen-level.jpg, docs/img/screen-spectrum.jpg, docs/img/screen-banner.jpg
-| Level meter | Live spectrum | Message from the agent |
-|---|---|---|
-| ![level](docs/img/screen-level.jpg) | ![spectrum](docs/img/screen-spectrum.jpg) | ![banner](docs/img/screen-banner.jpg) |
--->
+| Level meter | Live spectrum |
+|---|---|
+| ![level view](docs/img/screen-level.png) | ![spectrum view](docs/img/screen-spectrum.png) |
+| **Motion** | **Vibration** |
+| ![motion view](docs/img/screen-motion.png) | ![vibration view](docs/img/screen-vibration.png) |
+| **Message from the agent** | |
+| ![text banner](docs/img/screen-alert.png) | |
+
+These are real screenshots, taken from the device with the `screenshot` tool.
 
 - **Header:** firmware version and one pill per link (USB, BLE). It flashes white on every
   request, stays green while requests keep coming, and turns blue when a BLE host is connected
@@ -91,21 +96,23 @@ pio run -e m5sticks3 -t upload      # or -e m5stickc_plus
 
 ```sh
 cd host && uv sync
-uv run m5sensor list                       # USB ports and BLE nodes in range
-uv run m5sensor status                     # over USB
-uv run m5sensor --ble status               # over BLE
-uv run m5sensor capture --ms 2000          # on-device stats, peaks, bands
-uv run m5sensor raw --ms 1000              # raw audio to a WAV file
-uv run m5sensor text "hello" --style ok    # banner on the screen
-uv run m5sensor view spectrum
+uv run sensorium list                       # USB ports and BLE nodes in range
+uv run sensorium status                     # over USB
+uv run sensorium --ble status               # over BLE
+uv run sensorium capture --ms 2000          # on-device stats, peaks, bands
+uv run sensorium raw --ms 1000              # raw audio to a WAV file
+uv run sensorium text "hello" --style ok    # banner on the screen
+uv run sensorium view spectrum
+uv run sensorium screenshot shot.png        # what the screen shows, as PNG
 ```
 
 **3. Add the MCP server to Claude Code**
 
 ```sh
-claude mcp add m5sensor -- uv --directory /path/to/m5ai/host run m5sensor-mcp
+claude mcp add sensorium -- uv --directory /path/to/sensorium/host run sensorium-mcp
 ```
 
+[AGENTS.md](AGENTS.md) is the guide for the agent (connecting, tools, sensor modes, recipes).
 Then ask things like:
 
 > Connect to the sensor, capture 3 seconds and tell me the loudest frequencies.
@@ -119,6 +126,8 @@ Then ask things like:
 > Watch for a loud bang, record it, and tell me when it happens.
 >
 > Ask me to press button A, and wait for it.
+>
+> Take a screenshot of the sensor's screen.
 
 ## MCP tools
 
@@ -136,13 +145,14 @@ Then ask things like:
 | `save_baseline` / `compare_to_baseline` / `list_baselines` | named references stored on the host |
 | `mark` | drop an event marker into the live stream |
 | `output` | LED, beep, screen text banner, screen view, screen on/off |
+| `screenshot` | image of what the device screen shows (boards with PSRAM), optionally saved as PNG |
 | `button_events` | button presses since the last call, or wait for the next one |
 | `watch` / `list_watches` / `remove_watch` / `wait_for_alert` | device-side alerts ([docs/watches.md](docs/watches.md)) |
 | `power` | power off (wake on button, timer or motion, with adjustable sensitivity) or restart |
 | `selftest` | hardware check (I2C scan, each sensor's presence) |
 
 Every result carries the configuration, sample rate and dropped-sample count it was made
-with, so results are reproducible. Files go to `$M5SENSOR_DATA_DIR` or `~/.m5sensor`.
+with, so results are reproducible. Files go to `$SENSORIUM_DATA_DIR` or `~/.sensorium`.
 
 **Limits.** `get_capabilities` reports the live values.
 - **Captures:** up to 60 s on both boards.
@@ -187,7 +197,7 @@ with, so results are reproducible. Files go to `$M5SENSOR_DATA_DIR` or `~/.m5sen
   Requests and responses are JSON payloads; raw samples come back in binary DATA frames
   (`[capture_id u32][offset u32][s16le...]`), re-requested by offset if one is lost.
   For debugging, the same JSON can be typed as a plain line over serial.
-- **BLE:** advertises as `m5sensor-XXXX` with a Nordic-UART-style service (write requests to
+- **BLE:** advertises as `sensorium-XXXX` with a Nordic-UART-style service (write requests to
   `6e400002-…`, responses as notifications on `6e400003-…`), so generic BLE UART apps can
   send JSON lines. Measured on a Mac: ~56 ms per command, raw download ~11.6 KiB/s
   (USB at 750000 baud: ~75 KiB/s).
@@ -203,6 +213,7 @@ with, so results are reproducible. Files go to `$M5SENSOR_DATA_DIR` or `~/.m5sen
 | `analyze` | same output params | outputs for the last capture (any settings if its raw audio is complete, else the same fft_size) |
 | `fetch` | `offset`, `count`, `chunk` | header, then DATA frames (binary mode only) |
 | `mark` | `label` | sample index and time of the marker |
+| `screenshot` | | header (`width`, `height`, `format` rgb565be), then DATA frames `[id u32][first row u32][pixels]` (binary mode only) |
 | `output` | `led`, `beep: {hz, ms}`, `text`, `text_ms`, `style`, `view`, `screen` on/off | current view |
 | `read` | `sensors` (imu, battery, buttons, mic, chip), `avg_ms`, `window_ms` | instant readings per sensor |
 | `power` | `action` off/restart, `wake` [button, timer, motion], `seconds`, `motion_g`, `motion_ms` | accepted wake sources |
@@ -229,12 +240,13 @@ firmware/                     PlatformIO, Arduino-ESP32
   src/app/                    command set, watches, button events, UI interface, selftest
   src/ui/status_screen.*      the status screen
 host/                         Python (uv): mcp 2.3, bleak, pyserial, numpy
-  src/m5sensor/               protocol, transport, ble, client, storage, compare,
+  src/sensorium/               protocol, transport, ble, client, storage, compare,
                               mcp_server, cli
 tools/                        jsonline.py (type commands by hand), ble_check.py,
                               merge_firmware.py (one flashable image per board)
 .github/workflows/ci.yml      build every board, host tests, releases on v* tags
-docs/m5-sensor-mcp.md         plan, design decisions, milestone status
+AGENTS.md                     how agents use the devices (CLAUDE.md includes it)
+docs/project-plan.md          plan, design decisions, milestone status
 docs/watches.md               device-side alerts: metrics, parameters, events
 ```
 
@@ -305,10 +317,3 @@ update a configured board, flash only the app image at 0x10000, as above.
 
 When adding a board, add its env to the `matrix.env` list in the workflow. The platform and
 libraries are pinned in `platformio.ini` to the versions the firmware is tested with.
-
-<!-- Photos to add in docs/img/ (then remove the comment markers around the image blocks above):
-  hero.jpg            stick on a desk or machine, spectrum view showing a tone
-  screen-level.jpg    level view while talking
-  screen-spectrum.jpg spectrum view with a whistle or tone (yellow dominant bar)
-  screen-banner.jpg   a text banner, e.g. `uv run m5sensor text "Hello from Claude" --style ok`
--->

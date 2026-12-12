@@ -50,7 +50,7 @@ CpuGovernor      governor;      // CPU clock: full speed with work, lower when i
 UiOutput*        gUi = nullptr; // the screen, if any
 Session          serialSession(serialLink, handler);
 #if M5_HAS_BLE
-BleTransport     bleLink("m5sensor");
+BleTransport     bleLink("sensorium");
 Session          bleSession(bleLink, handler);
 #endif
 

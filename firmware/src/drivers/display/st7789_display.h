@@ -32,6 +32,8 @@ public:
     void fillScreen(uint16_t color) override;
     void fillRect(int x, int y, int w, int h, uint16_t color) override;
     void drawText(int x, int y, const char* s, uint16_t fg, uint16_t bg, uint8_t size = 1) override;
+    bool canSnapshot() const override;
+    bool snapshot(uint8_t* dst, size_t len) override;
 
 private:
     struct Impl;               // keeps LovyanGFX out of this header
