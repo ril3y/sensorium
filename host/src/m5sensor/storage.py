@@ -24,9 +24,11 @@ def _safe(name: str) -> str:
     return s
 
 
-def _reserve(d: Path, stem: str, fmt: str) -> Path:
+def _reserve(d: Path, stem: str, fmt: str, sidecar: bool) -> Path:
     """Atomically claim a new file name (exclusive create), so concurrent exports never
-    share or overwrite a file. The empty file is then written in place."""
+    share or overwrite a file. The empty file is then written in place. With sidecar, the
+    .json is claimed too; without, a name whose .json already exists is skipped, so a data
+    file never pairs with an unrelated leftover sidecar."""
     n = 0
     while True:
         p = d / (f"{stem}.{fmt}" if n == 0 else f"{stem}_{n}.{fmt}")
@@ -37,6 +39,11 @@ def _reserve(d: Path, stem: str, fmt: str) -> Path:
             continue
         os.close(fd)
         side = p.with_suffix(p.suffix + ".json")
+        if not sidecar:
+            if side.exists():
+                p.unlink()
+                continue
+            return p
         try:
             fd = os.open(side, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         except FileExistsError:   # an orphan sidecar has this name: leave it, try the next
@@ -58,7 +65,7 @@ def save_raw(samples: np.ndarray, rate: int, fmt: str = "wav", path: str | None 
         d.mkdir(exist_ok=True)
         dev = _safe(str((meta or {}).get("device") or "device"))
         stem = f"capture_{time.strftime('%Y%m%d_%H%M%S')}_{dev}_{(meta or {}).get('capture_id', 0)}"
-        p = _reserve(d, stem, fmt)
+        p = _reserve(d, stem, fmt, sidecar=bool(meta))
     else:
         p = Path(path).expanduser()
         if fmt == "npy" and p.suffix != ".npy":

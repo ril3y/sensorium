@@ -109,3 +109,11 @@ def test_save_raw_skips_orphan_sidecar(tmp_path, monkeypatch):
     orphan.write_text("keep me")
     p = storage.save_raw(np.zeros(4, np.int16), 1000, "wav", None, {"device": "d", "capture_id": 9})
     assert p != real and orphan.read_text() == "keep me"
+
+
+def test_save_raw_without_meta_writes_no_sidecar(tmp_path, monkeypatch):
+    import numpy as np
+    from m5sensor import storage
+    monkeypatch.setenv("M5SENSOR_DATA_DIR", str(tmp_path))
+    p = storage.save_raw(np.zeros(4, np.int16), 1000, "wav")
+    assert p.exists() and not p.with_suffix(p.suffix + ".json").exists()

@@ -18,21 +18,36 @@ NimBLECharacteristic* txChar = nullptr;
 volatile uint16_t connHandle = BLE_HS_CONN_HANDLE_NONE;
 volatile uint16_t peerMtu = 23;
 volatile uint32_t connGen = 0;   // bumped on every connect and disconnect
+// Held by the connect/disconnect callbacks (NimBLE host task) while they change the link, and
+// by a send while it checks the generation and queues the notify. NimBLE only reuses a
+// handle for a new peer after the old peer's disconnect callback has run, which bumps
+// connGen under this lock, so a send that passed the check cannot reach the new peer.
+SemaphoreHandle_t linkMtx = nullptr;
+struct LinkLock {
+    LinkLock() { xSemaphoreTake(linkMtx, portMAX_DELAY); }
+    ~LinkLock() { xSemaphoreGive(linkMtx); }
+};
 
 class ServerCb : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
-        connHandle = info.getConnHandle();
-        peerMtu = 23;
-        connGen = connGen + 1;
+        {
+            LinkLock lk;
+            connHandle = info.getConnHandle();
+            peerMtu = 23;
+            connGen = connGen + 1;
+        }
         // Larger link-layer packets (Data Length Extension, 27 -> 251 bytes) and a short
         // connection interval (7.5-15 ms); the central has the final say on both.
         s->setDataLen(info.getConnHandle(), 251);
         s->updateConnParams(info.getConnHandle(), 6, 12, 0, 400);
     }
     void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override {
-        connHandle = BLE_HS_CONN_HANDLE_NONE;
-        peerMtu = 23;
-        connGen = connGen + 1;
+        {
+            LinkLock lk;
+            connHandle = BLE_HS_CONN_HANDLE_NONE;
+            peerMtu = 23;
+            connGen = connGen + 1;
+        }
         if (rxBuf) xStreamBufferReset(rxBuf);
         NimBLEDevice::startAdvertising();
     }
@@ -58,7 +73,8 @@ RxCb rxCb;
 
 bool BleTransport::begin() {
     rxBuf = xStreamBufferCreate(kRxBufBytes, 1);
-    if (!rxBuf) return false;
+    linkMtx = xSemaphoreCreateMutex();
+    if (!rxBuf || !linkMtx) return false;
 
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_BT);
@@ -101,18 +117,23 @@ size_t BleTransport::maxWrite() const { return peerMtu > 3 ? peerMtu - 3 : 20; }
 size_t BleTransport::write(const uint8_t* buf, size_t len) { return writeFor(connGen, buf, len); }
 
 size_t BleTransport::writeFor(uint32_t gen, const uint8_t* buf, size_t len) {
-    // The handle is read between two generation reads, so it belongs to `gen`; every retry
-    // re-checks the generation, so a chunk for one peer never goes to the next (NimBLE can
-    // reuse a handle value for the new connection).
-    uint16_t h = connHandle;
-    if (connGen != gen) return 0;                  // link changed: the session abandons
-    if (h == BLE_HS_CONN_HANDLE_NONE) return len;  // nobody listening: discard
-    size_t n = len < maxWrite() ? len : maxWrite();
+    // Each attempt checks the generation and queues the notify under linkMtx, so it is
+    // atomic with connect/disconnect: a chunk for one peer never reaches the next, even when
+    // NimBLE reuses the handle value. The retry wait happens outside the lock.
+    if (!linkMtx) return len;
     uint32_t start = millis();
     for (;;) {
-        if (connGen != gen) return 0;
-        // notify() fails while the controller's buffers are full; wait for them to drain.
-        if (txChar->notify(buf, n, h)) return n;
+        bool sent;
+        size_t n;
+        {
+            LinkLock lk;
+            if (connGen != gen) return 0;                         // link changed: the session abandons
+            if (connHandle == BLE_HS_CONN_HANDLE_NONE) return len;   // nobody listening: discard
+            n = len < maxWrite() ? len : maxWrite();
+            // notify() fails while the controller's buffers are full; retry below.
+            sent = txChar->notify(buf, n, connHandle);
+        }
+        if (sent) return n;
         if (millis() - start > kNotifyRetryMs) return 0;   // stalled: the session gives up on the frame
         vTaskDelay(1);
     }

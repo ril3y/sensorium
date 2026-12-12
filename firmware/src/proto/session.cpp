@@ -40,6 +40,7 @@ void Session::poll() {
             // push() returned true: a full frame is ready.
             if (parser_.type() == proto::MsgType::Request) {
                 framed_ = true;
+                framedGen_ = g;
                 seq_ = parser_.seq();
                 dispatch(parser_.payload(), parser_.length(), g);
             }
@@ -81,6 +82,8 @@ void Session::sendResponse(JsonDocument& resp) {
     responded_ = true;
     sendJson(proto::MsgType::Response, resp);
 }
+
+bool Session::framed() const { return framed_ && framedGen_ == t_.linkGeneration(); }
 
 void Session::sendEvent(JsonDocument& ev) {
     gen_ = t_.linkGeneration();

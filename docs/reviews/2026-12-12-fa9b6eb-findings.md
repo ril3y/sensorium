@@ -80,3 +80,17 @@ request; disconnect 0.8 s in; reconnect; listen 5 s; then send our own status.
 - this commit: 0 bytes received, and our own request answered (seq 5), 3 of 3 runs.
 
 Also retested: perf, watch, rate-change and marker regressions; BLE end to end; pytest 14 passed.
+
+## Fourth round (on d72f1ad), fixed
+
+| finding | fix |
+|---|---|
+| Generation check and notify are separate, so a reused handle can receive an old chunk | `linkMtx`: the connect and disconnect callbacks change handle and generation under it, and each send attempt checks the generation and queues the notify under it (the retry wait is outside). NimBLE runs GAP callbacks on the host task without its host lock, and a handle is only reused after the old peer's disconnect callback has run. So a send that passed the check cannot reach a new peer |
+| `framed_` survives a reconnect, so events go to a new peer that never sent a framed request | `Session::framed()` is true only in the link generation that set it |
+| A zero-byte `.json` sidecar without meta | the sidecar is reserved only when it will be written; without meta, names with an existing sidecar are skipped. Test added |
+
+Hardware (BLE, via Terminal.app):
+- peer A speaks framed and disconnects; peer B connects and an event fires: B gets nothing. After B's own framed request, the next event reaches B (2 of 2 runs);
+- crossing test: 0 bytes leaked, own reply received (3 of 3);
+- BLE end to end, plus the perf, watch, rate and marker regressions;
+- pytest 15 passed.
