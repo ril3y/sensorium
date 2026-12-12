@@ -94,3 +94,12 @@ Hardware (BLE, via Terminal.app):
 - crossing test: 0 bytes leaked, own reply received (3 of 3);
 - BLE end to end, plus the perf, watch, rate and marker regressions;
 - pytest 15 passed.
+
+## Fifth round (on 5e02fbd), fixed
+
+| finding | fix |
+|---|---|
+| An event that qualified for peer A could be tagged with B's generation if B connected in between | `Session::sendEvent` returns if not framed and tags the event with `framedGen_`, the generation that qualified, so `writeFor` drops it once the link has moved on |
+
+Retested: reconnected-peer events (none before its framed request, delivered after), BLE
+end to end, watch and perf regressions, pytest 15 passed.

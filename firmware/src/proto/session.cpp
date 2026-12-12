@@ -86,7 +86,10 @@ void Session::sendResponse(JsonDocument& resp) {
 bool Session::framed() const { return framed_ && framedGen_ == t_.linkGeneration(); }
 
 void Session::sendEvent(JsonDocument& ev) {
-    gen_ = t_.linkGeneration();
+    // Only to the peer that spoke the framed protocol: tag the event with that peer's
+    // generation (not the current one), so writeFor drops it if the link has changed since.
+    if (!framed_) return;
+    gen_ = framedGen_;
     sendJson(proto::MsgType::Event, ev);
 }
 
