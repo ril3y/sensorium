@@ -98,17 +98,24 @@ int BleTransport::read(uint8_t* buf, size_t len) {
 
 size_t BleTransport::maxWrite() const { return peerMtu > 3 ? peerMtu - 3 : 20; }
 
-size_t BleTransport::write(const uint8_t* buf, size_t len) {
-    if (!connected()) return len;                 // nobody listening: discard
+size_t BleTransport::write(const uint8_t* buf, size_t len) { return writeFor(connGen, buf, len); }
+
+size_t BleTransport::writeFor(uint32_t gen, const uint8_t* buf, size_t len) {
+    // The handle is read between two generation reads, so it belongs to `gen`; every retry
+    // re-checks the generation, so a chunk for one peer never goes to the next (NimBLE can
+    // reuse a handle value for the new connection).
+    uint16_t h = connHandle;
+    if (connGen != gen) return 0;                  // link changed: the session abandons
+    if (h == BLE_HS_CONN_HANDLE_NONE) return len;  // nobody listening: discard
     size_t n = len < maxWrite() ? len : maxWrite();
     uint32_t start = millis();
-    // notify() fails while the controller's buffers are full; wait for them to drain.
-    while (!txChar->notify(buf, n, connHandle)) {
-        if (!connected()) return len;                       // peer gone: discard
-        if (millis() - start > kNotifyRetryMs) return 0;     // stalled: the session gives up on the frame
+    for (;;) {
+        if (connGen != gen) return 0;
+        // notify() fails while the controller's buffers are full; wait for them to drain.
+        if (txChar->notify(buf, n, h)) return n;
+        if (millis() - start > kNotifyRetryMs) return 0;   // stalled: the session gives up on the frame
         vTaskDelay(1);
     }
-    return n;
 }
 
 #endif  // M5_HAS_BLE

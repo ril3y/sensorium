@@ -34,6 +34,7 @@ public:
     int available() override;
     int read(uint8_t* buf, size_t len) override;
     size_t write(const uint8_t* buf, size_t len) override;
+    size_t writeFor(uint32_t gen, const uint8_t* buf, size_t len) override;
     size_t maxWrite() const override;
     uint32_t rxDropped() const override;
     uint32_t linkGeneration() const override;

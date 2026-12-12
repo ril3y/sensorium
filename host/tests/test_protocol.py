@@ -96,3 +96,16 @@ def test_save_raw_concurrent_default_names_never_collide(tmp_path, monkeypatch):
     for t in ts: t.start()
     for t in ts: t.join()
     assert len(set(out)) == 8 and all(np.load(p).shape == (100,) for p in out)
+
+
+def test_save_raw_skips_orphan_sidecar(tmp_path, monkeypatch):
+    import numpy as np
+    from m5sensor import storage
+    monkeypatch.setenv("M5SENSOR_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(storage.time, "strftime", lambda f, *a: "20260101_000000")
+    real = storage.save_raw(np.zeros(4, np.int16), 1000, "wav", None, {"device": "d", "capture_id": 9})
+    orphan = real.with_suffix(real.suffix + ".json")
+    real.unlink()                      # data gone, sidecar left behind
+    orphan.write_text("keep me")
+    p = storage.save_raw(np.zeros(4, np.int16), 1000, "wav", None, {"device": "d", "capture_id": 9})
+    assert p != real and orphan.read_text() == "keep me"

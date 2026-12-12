@@ -30,10 +30,17 @@ def _reserve(d: Path, stem: str, fmt: str) -> Path:
     n = 0
     while True:
         p = d / (f"{stem}.{fmt}" if n == 0 else f"{stem}_{n}.{fmt}")
-        try:
+        n += 1
+        try:   # claim the data file and its .json sidecar, both or neither
             fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
         except FileExistsError:
-            n += 1
+            continue
+        os.close(fd)
+        side = p.with_suffix(p.suffix + ".json")
+        try:
+            fd = os.open(side, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:   # an orphan sidecar has this name: leave it, try the next
+            p.unlink()
             continue
         os.close(fd)
         return p

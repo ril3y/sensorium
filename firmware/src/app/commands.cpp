@@ -317,8 +317,11 @@ void CommandHandler::configure(JsonDocument& req, JsonDocument& resp) {
     if (!mic["rate"].isNull()) {
         uint32_t r = mic["rate"];
         // Same rate but stopped (an earlier restart failed): restart it anyway.
-        if ((r != acq_.rateHz() || !acq_.running()) && !acq_.setRate(r))
+        if ((r != acq_.rateHz() || !acq_.running()) && !acq_.setRate(r)) {
+            if (acq_.running())   // rolled back: still running at the previous rate
+                return error(resp, "mic rate change failed; still running at the previous rate");
             return error(resp, "mic restart failed (mic stopped; retry configure mic.rate)");
+        }
     }
     if (!mic["gain_db"].isNull() && !m->setGainDb(mic["gain_db"])) return error(resp, "gain write failed");
     if (!imu["accel_range_g"].isNull() && !im->setAccelRangeG(imu["accel_range_g"].as<int>()))

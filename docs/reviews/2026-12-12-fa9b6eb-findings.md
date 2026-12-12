@@ -64,3 +64,19 @@ Tests after the fixes:
 
 Retested: rate changes 8/48/16/16 kHz (running, 0 dropped), perf and watch regressions,
 pytest 13 passed.
+
+## Third round (on f48e571), fixed
+
+| finding | fix |
+|---|---|
+| A BLE notify retry can send an old chunk to a new connection | `Transport::writeFor(gen, …)`: BLE reads the handle between generation checks and re-checks the generation before every notify attempt, so a chunk is only sent on the link it was meant for. `Session::writeAll` writes through `writeFor(gen_)` |
+| Buffered requests can cross a reconnect | input is bound to the generation it was received under. The session reads the generation once per poll and passes it into `dispatch`. It resets the parser and line state and drops the rest of the buffer if the generation changes, whether during the read or after a request that blocked. A partial frame from the old peer is discarded on the next poll |
+| "mic stopped" reported after a successful rollback | separate error: "mic rate change failed; still running at the previous rate" |
+| An orphan sidecar can be overwritten | the data file and its `.json` are reserved together with exclusive creates; if the sidecar name is taken, the data reservation is released and the next suffix is tried. Test: an orphan sidecar is left untouched |
+
+Hardware check for the crossing case: in one BLE write, a 3 s capture request and a status
+request; disconnect 0.8 s in; reconnect; listen 5 s; then send our own status.
+- f48e571 (control): the new link received 778 unsolicited bytes, the old status reply (seq 2).
+- this commit: 0 bytes received, and our own request answered (seq 5), 3 of 3 runs.
+
+Also retested: perf, watch, rate-change and marker regressions; BLE end to end; pytest 14 passed.

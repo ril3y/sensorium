@@ -41,7 +41,9 @@ public:
     uint32_t lastRequestMs() const { return lastRequestMs_; }
 
 private:
-    void dispatch(const uint8_t* json, size_t len);
+    void dispatch(const uint8_t* json, size_t len, uint32_t gen);
+    void resetInput() { parser_.reset(); lineLen_ = 0; }
+    uint32_t rxGen_ = 0;   // link generation the buffered input (parser, line) belongs to
     bool writeAll(const uint8_t* p, size_t n);
     uint32_t gen_ = 0;   // transport link generation the current reply/event belongs to   // false: abandoned (peer stopped reading)
     void sendJson(proto::MsgType type, JsonDocument& doc);
