@@ -1,4 +1,6 @@
 #pragma once
+
+#include <atomic>
 // Live status screen, run as its own low-priority task. It only reads state other
 // modules publish, so it never blocks acquisition or the protocol.
 //
@@ -67,6 +69,7 @@ public:
     void setScreenOn(bool on) override;
     bool screenOn() const override { return !asleep_; }
     void wake() override;
+    bool needsFullSpeed() const override { return vibState_ == kVibRunning; }
     // A debounced button press (from ButtonEvents' task; idx -1 = power key). On a dark
     // screen it only wakes it; otherwise it counts as activity, and button 0 cycles views.
     void buttonPressed(int8_t idx);
@@ -133,7 +136,9 @@ private:
     bool haveAudio_ = false;
 
     // spectrum
-    float re_[kFftN], im_[kFftN], hann_[kFftN];
+    alignas(16) float re_[kFftN];   // aligned for the SIMD FFT
+    alignas(16) float im_[kFftN];
+    float hann_[kFftN];
     float smooth_[kFftN / 2 + 1];
     float barDb_[kBars], capDb_[kBars];
     bool haveSpectrum_ = false;
@@ -166,7 +171,8 @@ private:
     // vibration: the last kFftN accel frames per axis, from the FIFO
     static constexpr uint32_t kVibRate = 1600;
     enum VibState : uint8_t { kVibOff, kVibRunning, kVibHost, kVibError };
-    uint8_t vibState_ = kVibOff;
+    // Written by the UI task (core 1), read by the protocol task's clock governor (core 0).
+    std::atomic<uint8_t> vibState_{kVibOff};
     int16_t vibRing_[3][kFftN];
     size_t vibPos_ = 0, vibFill_ = 0;
     float vibLsbPerG_ = 4096;

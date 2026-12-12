@@ -141,7 +141,15 @@ class BleLink:
         client = BleakClient(dev, disconnected_callback=self._on_disconnect,
                              timeout=self.connect_timeout)
         await client.connect()
-        await client.start_notify(TX_UUID, self._on_notify)
+        try:
+            await client.start_notify(TX_UUID, self._on_notify)
+        except BaseException:
+            # Don't leave the device's single connection occupied by a half-open link.
+            try:
+                await client.disconnect()
+            except Exception:
+                pass
+            raise
         self._client = client
         self._connected = True
         self.mtu = client.mtu_size or 23

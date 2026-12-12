@@ -140,9 +140,13 @@ class DeviceClient:
     def _send(self, cmd: str, params: dict) -> tuple[int, queue.Queue[Frame]]:
         seq = self._next_seq()
         q: queue.Queue[Frame] = queue.Queue()
-        self._waiting[seq] = q
         body = json.dumps({"cmd": cmd, **params}, separators=(",", ":")).encode()
-        self.t.write(encode(MsgType.REQUEST, seq, body))
+        self._waiting[seq] = q
+        try:
+            self.t.write(encode(MsgType.REQUEST, seq, body))
+        except BaseException:
+            self._waiting.pop(seq, None)   # the caller's cleanup never runs if this raises
+            raise
         return seq, q
 
     @staticmethod
@@ -215,6 +219,9 @@ class DeviceClient:
         got: dict[int, np.ndarray] = {}
         meta = self._fetch_range(0, 0, got)
         total = meta["count"]
+        if total == 0:   # analysis-only capture (no raw buffer): an empty, correctly shaped array
+            ch = int(meta.get("channels", 1))
+            return np.zeros((0, ch) if ch > 1 else (0,), dtype=np.int16), meta
         for _ in range(retries):
             missing = _missing_ranges(got, total)
             if not missing:

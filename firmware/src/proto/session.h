@@ -26,7 +26,9 @@ public:
 
     void poll();   // call repeatedly from the protocol task
 
-    bool framed() const { return framed_; }
+    // The current peer has spoken the framed protocol (so events and fetch are allowed).
+    // Tied to the link generation: a peer that reconnects starts unframed.
+    bool framed() const;
     uint16_t seq() const { return seq_; }
     Transport& transport() { return t_; }
 
@@ -41,8 +43,11 @@ public:
     uint32_t lastRequestMs() const { return lastRequestMs_; }
 
 private:
-    void dispatch(const uint8_t* json, size_t len);
-    bool writeAll(const uint8_t* p, size_t n);   // false: abandoned (peer stopped reading)
+    void dispatch(const uint8_t* json, size_t len, uint32_t gen);
+    void resetInput() { parser_.reset(); lineLen_ = 0; }
+    uint32_t rxGen_ = 0;   // link generation the buffered input (parser, line) belongs to
+    bool writeAll(const uint8_t* p, size_t n);
+    uint32_t gen_ = 0;   // transport link generation the current reply/event belongs to   // false: abandoned (peer stopped reading)
     void sendJson(proto::MsgType type, JsonDocument& doc);
 
     Transport& t_;
@@ -54,7 +59,8 @@ private:
     uint32_t lastByteMs_ = 0;
     // A frame or line that stalls this long is abandoned (lost bytes, noise on connect).
     static constexpr uint32_t kStallMs = 100;
-    bool framed_ = false;     // encoding of the request being handled
+    bool framed_ = false;
+    uint32_t framedGen_ = 0;   // link generation in which framed_ was last set     // encoding of the request being handled
     bool responded_ = false;
     uint16_t seq_ = 0;
     volatile uint32_t requests_ = 0;

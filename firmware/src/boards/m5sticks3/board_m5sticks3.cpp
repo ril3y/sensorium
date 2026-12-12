@@ -73,7 +73,10 @@ public:
 
     bool hasBuzzer() const override { return micOk_; }
     const char* beepKind() const override { return "speaker"; }
-    void beep(uint32_t hz, uint32_t ms) override { audio_.tone(hz, ms, 0.5f); }
+    // Tone amplitude (fraction of full scale). 0.5 browned the chip out on long tones (the
+    // speaker amplifier's current dips the 3.3 V rail): 2 of 12 1.5 s beeps rebooted it.
+    static constexpr float kBeepAmp = 0.25f;
+    void beep(uint32_t hz, uint32_t ms) override { audio_.tone(hz, ms, kBeepAmp); }
 
     int  buttonCount() const override { return 2; }
     bool buttonDown(int i) const override {

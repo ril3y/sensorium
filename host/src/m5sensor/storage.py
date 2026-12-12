@@ -24,14 +24,52 @@ def _safe(name: str) -> str:
     return s
 
 
+def _reserve(d: Path, stem: str, fmt: str, sidecar: bool) -> Path:
+    """Atomically claim a new file name (exclusive create), so concurrent exports never
+    share or overwrite a file. The empty file is then written in place. With sidecar, the
+    .json is claimed too; without, a name whose .json already exists is skipped, so a data
+    file never pairs with an unrelated leftover sidecar."""
+    n = 0
+    while True:
+        p = d / (f"{stem}.{fmt}" if n == 0 else f"{stem}_{n}.{fmt}")
+        n += 1
+        try:   # claim the data file and its .json sidecar, both or neither
+            fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            continue
+        os.close(fd)
+        side = p.with_suffix(p.suffix + ".json")
+        if not sidecar:
+            if side.exists():
+                p.unlink()
+                continue
+            return p
+        try:
+            fd = os.open(side, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:   # an orphan sidecar has this name: leave it, try the next
+            p.unlink()
+            continue
+        os.close(fd)
+        return p
+
+
 def save_raw(samples: np.ndarray, rate: int, fmt: str = "wav", path: str | None = None,
              meta: dict | None = None) -> Path:
+    """Write samples to `path` (default: a new unique file under captures/) and a .json
+    sidecar with meta. Returns the path actually written."""
     fmt = fmt.lower()
+    if fmt not in ("wav", "npy", "csv"):
+        raise ValueError("format must be wav, npy or csv")
     if path is None:
         d = data_dir() / "captures"
         d.mkdir(exist_ok=True)
-        path = str(d / f"capture_{time.strftime('%Y%m%d_%H%M%S')}_{meta.get('capture_id', 0) if meta else 0}.{fmt}")
-    p = Path(path).expanduser()
+        dev = _safe(str((meta or {}).get("device") or "device"))
+        stem = f"capture_{time.strftime('%Y%m%d_%H%M%S')}_{dev}_{(meta or {}).get('capture_id', 0)}"
+        p = _reserve(d, stem, fmt, sidecar=bool(meta))
+    else:
+        p = Path(path).expanduser()
+        if fmt == "npy" and p.suffix != ".npy":
+            p = p.with_name(p.name + ".npy")   # numpy would add it anyway: return the real path
     p.parent.mkdir(parents=True, exist_ok=True)
     ch = 1 if samples.ndim == 1 else samples.shape[1]
     names = (meta or {}).get("channel_names") or (["sample"] if ch == 1 else [f"ch{i}" for i in range(ch)])
@@ -56,8 +94,6 @@ def save_raw(samples: np.ndarray, rate: int, fmt: str = "wav", path: str | None 
             header = ",".join(["t_s"] + names)
             fmts = ["%.6f"] + ["%d"] * ch
         np.savetxt(p, np.column_stack([t, cols]), delimiter=",", header=header, comments="", fmt=fmts)
-    else:
-        raise ValueError("format must be wav, npy or csv")
     if meta:
         p.with_suffix(p.suffix + ".json").write_text(json.dumps(meta, indent=2))
     return p

@@ -101,6 +101,7 @@ const char* CaptureEngine::captureImpl(uint32_t durationMs, uint32_t pretriggerM
     info_.fromRing = true;
     info_.lsbPerUnit[0] = info_.lsbPerUnit[1] = 0;
     info_.startIdx = start;
+    info_.gen = acq_->generation();
     info_.samples = n;
     info_.rawSamples = n < capSamples_ ? n : capSamples_;
     info_.pretriggerSamples = pre;
@@ -170,6 +171,7 @@ const char* CaptureEngine::captureFrames(FrameSource& src, const char* sensor, u
 uint64_t CaptureEngine::mark(const char* label) {
     Marker& m = markers_[markerNext_];
     m.idx = acq_ ? acq_->head() : 0;
+    m.gen = acq_ ? acq_->generation() : 0;
     m.tUs = esp_timer_get_time();
     strlcpy(m.label, label ? label : "", sizeof m.label);
     markerNext_ = (markerNext_ + 1) % kMaxMarkers;

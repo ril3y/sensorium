@@ -1,4 +1,8 @@
 #include "commands.h"
+#include "cpu_governor.h"
+#include "dsp/dsp.h"
+
+#include <esp_system.h>
 #include "ui_output.h"
 
 #include <Arduino.h>
@@ -39,9 +43,12 @@ void error(JsonDocument& resp, const char* msg) {
 
 }  // namespace
 
+Mic* CommandHandler::usableMic() const { return acq_.ready() ? board_.mic() : nullptr; }
+
 void CommandHandler::handle(Session& s, JsonDocument& req, JsonDocument& resp) {
     const char* cmd = req["cmd"] | "";
     resp["ok"] = true;
+    if (gov_) gov_->boost();   // every request runs at full speed
     if      (!strcmp(cmd, "hello") || !strcmp(cmd, "get_caps")) hello(resp);
     else if (!strcmp(cmd, "status"))    status(s, resp);
     else if (!strcmp(cmd, "configure")) configure(req, resp);
@@ -82,7 +89,7 @@ void CommandHandler::hello(JsonDocument& resp) {
     // Sensors: only those present. ops: "capture" = time-window capture with analysis,
     // "read" = instantaneous value via the read command.
     JsonObject sensors = resp["sensors"].to<JsonObject>();
-    if (Mic* m = board_.mic()) {
+    if (Mic* m = usableMic()) {
         JsonObject o = sensors["mic"].to<JsonObject>();
         o["kind"] = "audio";
         o["part"] = m->name();
@@ -125,6 +132,15 @@ void CommandHandler::hello(JsonDocument& resp) {
         o["accel_range_g"] = i->accelRangeG();
         o["gyro_range_dps"] = i->gyroRangeDps();
         o["max_rate_hz"] = c.imuMaxRateHz;
+    }
+    {
+        JsonObject o = sensors["chip"].to<JsonObject>();
+        o["kind"] = "system";
+        o["part"] = CONFIG_IDF_TARGET;
+        o["ops"].to<JsonArray>().add("read");
+#if CONFIG_IDF_TARGET_ESP32S3
+        o["temp"] = true;   // internal die temperature sensor
+#endif
     }
     if (Power* p = board_.power()) {
         JsonObject o = sensors["battery"].to<JsonObject>();
@@ -183,6 +199,12 @@ void CommandHandler::hello(JsonDocument& resp) {
         ms.add(20); ms.add(10000);
         m["ms_default"] = 60;
     }
+    if (gov_) {   // CPU clock when idle (full speed whenever there is work)
+        JsonObject c = pw["cpu"].to<JsonObject>();
+        JsonArray opt = c["idle_mhz_options"].to<JsonArray>();
+        for (int v : {80, 160, 240}) opt.add(v);
+        c["idle_mhz"] = gov_->idleMhz();
+    }
 
     JsonArray links = resp["links"].to<JsonArray>();
     for (size_t i = 0; i < linkCount_; ++i) {
@@ -209,8 +231,21 @@ void CommandHandler::status(Session& s, JsonDocument& resp) {
     resp["capture_buffer_bytes"] = cap_.bufferBytes();
     resp["heap_free"] = ESP.getFreeHeap();
     resp["transport"] = s.transport().name();
+    {
+        JsonObject cpu = resp["cpu"].to<JsonObject>();
+        cpu["mhz"] = getCpuFrequencyMhz();   // always full speed while answering
+        if (gov_) {
+            cpu["idle_mhz"] = gov_->idleMhz();
+            JsonObject t = cpu["seconds_at_mhz"].to<JsonObject>();
+            for (uint32_t m : {80u, 160u, 240u}) {
+                uint64_t ms = gov_->msAt(m);
+                if (ms) t[String(m)] = (uint32_t)(ms / 1000);
+            }
+        }
+    }
     resp["crc_errors"] = s.crcErrors();
     resp["tx_abandoned"] = s.txAbandoned();
+    resp["rx_dropped"] = s.transport().rxDropped();
     if (ui_) {
         JsonObject sc = resp["screen"].to<JsonObject>();
         sc["on"] = ui_->screenOn();
@@ -224,6 +259,13 @@ void CommandHandler::status(Session& s, JsonDocument& resp) {
     mic["dropped"] = acq_.dropped();
     mic["samples"] = acq_.head();
     resp["wake_reason"] = board_.wakeReason();
+    {   // why the chip last restarted: a crash or watchdog shows up here
+        static const char* const kReset[] = {"unknown", "power_on", "external", "software", "panic",
+                                             "interrupt_watchdog", "task_watchdog", "watchdog",
+                                             "deep_sleep", "brownout", "sdio"};
+        int rr = (int)esp_reset_reason();
+        resp["reset_reason"] = rr >= 0 && rr < (int)(sizeof kReset / sizeof *kReset) ? kReset[rr] : "unknown";
+    }
     if (board_.power()) readPower(resp["power"].to<JsonObject>());
     describeCapture(resp["capture"].to<JsonObject>());
 }
@@ -231,7 +273,13 @@ void CommandHandler::status(Session& s, JsonDocument& resp) {
 void CommandHandler::configure(JsonDocument& req, JsonDocument& resp) {
     // Validate everything first, then apply, so a bad field changes nothing.
     JsonVariant mic = req["mic"], imu = req["imu"], dev = req["device"], scr = req["screen"];
+    JsonVariant cpu = req["cpu"];
     if (!scr.isNull() && !ui_) return error(resp, "no display");
+    if (!cpu["idle_mhz"].isNull()) {
+        if (!gov_) return error(resp, "cpu clock control not available");
+        if (!CpuGovernor::validMhz(cpu["idle_mhz"] | 0u))
+            return error(resp, "cpu.idle_mhz must be 80, 160 or 240 (240 = always full speed)");
+    }
     if (!scr["brightness"].isNull()) {
         int b = scr["brightness"];
         if (b < 1 || b > 100) return error(resp, "screen.brightness must be 1-100 (use output screen=off to turn it off)");
@@ -240,7 +288,7 @@ void CommandHandler::configure(JsonDocument& req, JsonDocument& resp) {
         long t = scr["timeout_s"];
         if (t < 0 || t > 86400) return error(resp, "screen.timeout_s must be 0 (never) to 86400");
     }
-    Mic* m = board_.mic();
+    Mic* m = usableMic();
     Imu* im = board_.imu();
     if (!mic.isNull() && !m) return error(resp, "no mic");
     if (!imu.isNull() && !im) return error(resp, "no imu");
@@ -268,7 +316,12 @@ void CommandHandler::configure(JsonDocument& req, JsonDocument& resp) {
 
     if (!mic["rate"].isNull()) {
         uint32_t r = mic["rate"];
-        if (r != acq_.rateHz() && !acq_.setRate(r)) return error(resp, "mic restart failed");
+        // Same rate but stopped (an earlier restart failed): restart it anyway.
+        if ((r != acq_.rateHz() || !acq_.running()) && !acq_.setRate(r)) {
+            if (acq_.running())   // rolled back: still running at the previous rate
+                return error(resp, "mic rate change failed; still running at the previous rate");
+            return error(resp, "mic restart failed (mic stopped; retry configure mic.rate)");
+        }
     }
     if (!mic["gain_db"].isNull() && !m->setGainDb(mic["gain_db"])) return error(resp, "gain write failed");
     if (!imu["accel_range_g"].isNull() && !im->setAccelRangeG(imu["accel_range_g"].as<int>()))
@@ -283,6 +336,11 @@ void CommandHandler::configure(JsonDocument& req, JsonDocument& resp) {
         // failed write changes nothing and a reboot never sees half of a change.
         if (!setSettingU32("screen", (uint32_t)b << 24 | t)) return error(resp, "saving screen settings failed");
         ui_->setScreenConfig(b, t);
+    }
+    if (!cpu["idle_mhz"].isNull()) {
+        uint32_t v = cpu["idle_mhz"];
+        if (!setSettingU32("cpu_idle", v)) return error(resp, "saving cpu.idle_mhz failed");
+        gov_->setIdleMhz(v);
     }
 
     if (m) {
@@ -301,6 +359,7 @@ void CommandHandler::configure(JsonDocument& req, JsonDocument& resp) {
         o["brightness"] = ui_->screenBrightness();
         o["timeout_s"] = ui_->screenTimeoutS();
     }
+    if (gov_) resp["cpu"]["idle_mhz"] = gov_->idleMhz();
 }
 
 void CommandHandler::readPower(JsonObject o) {
@@ -323,7 +382,7 @@ void CommandHandler::readPower(JsonObject o) {
 }
 
 bool CommandHandler::micLevelDb(uint32_t windowMs, float& rmsDb, float& peakDb) {
-    if (!board_.mic() || !acq_.running()) return false;
+    if (!usableMic() || !acq_.running()) return false;
     const uint32_t rate = acq_.rateHz();
     size_t n = (uint64_t)rate * windowMs / 1000;
     uint64_t head = acq_.head();
@@ -385,8 +444,8 @@ void CommandHandler::read(JsonDocument& req, JsonDocument& resp) {
     // Unknown ids are an error, so typos don't silently return nothing.
     for (JsonVariantConst v : want) {
         const char* id = v | "";
-        bool known = (!strcmp(id, "mic") && board_.mic()) || (!strcmp(id, "imu") && board_.imu()) ||
-                     (!strcmp(id, "battery") && board_.power()) ||
+        bool known = (!strcmp(id, "mic") && usableMic()) || (!strcmp(id, "imu") && board_.imu()) ||
+                     (!strcmp(id, "battery") && board_.power()) || !strcmp(id, "chip") ||
                      (!strcmp(id, "buttons") && board_.buttonCount() > 0);
         if (!known) {
             resp.clear();
@@ -435,7 +494,21 @@ void CommandHandler::read(JsonDocument& req, JsonDocument& resp) {
         JsonObject o = resp["buttons"].to<JsonObject>();
         for (int i = 0; i < board_.buttonCount(); ++i) o[board_.buttonName(i)] = board_.buttonDown(i);
     }
-    if (board_.mic() && wanted("mic")) readMicLevel(resp["mic"].to<JsonObject>(), req["window_ms"] | 100);
+    if (usableMic() && wanted("mic")) readMicLevel(resp["mic"].to<JsonObject>(), req["window_ms"] | 100);
+    if (wanted("chip")) readChip(resp["chip"].to<JsonObject>());
+}
+
+void CommandHandler::readChip(JsonObject o) {
+#if CONFIG_IDF_TARGET_ESP32S3
+    // Die temperature: runs warmer than the room (CPU, radio, charger nearby).
+    float t = temperatureRead();
+    if (!isnan(t)) o["temp_c"] = r1(t);
+#endif
+    o["cpu_mhz"] = getCpuFrequencyMhz();
+    if (gov_) o["cpu_idle_mhz"] = gov_->idleMhz();
+    o["fft"] = dsp::fftBackend();
+    o["heap_free"] = ESP.getFreeHeap();
+    if (heap_caps_get_total_size(MALLOC_CAP_SPIRAM) > 0) o["psram_free"] = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
 }
 
 namespace {
@@ -542,10 +615,12 @@ void CommandHandler::describeCapture(JsonObject o) {
 }
 
 void CommandHandler::capture(JsonDocument& req, JsonDocument& resp) {
+    if (gov_) gov_->boost();   // full speed for the capture and its analysis
     const char* sensor = req["sensor"] | "mic";
     if (!strcmp(sensor, "imu")) return captureImu(req, resp);
     if (strcmp(sensor, "mic")) return error(resp, "unknown sensor for capture (mic, imu)");
-    if (!board_.mic()) return error(resp, "no mic");
+    if (!usableMic()) return error(resp, "no mic");
+    if (!acq_.running()) return error(resp, "mic stopped (a restart failed); retry configure mic.rate");
     AnalysisReq a;
     if (!parseAnalysis(req, resp, a)) return;
     uint32_t dur = req["duration_ms"] | 1000;

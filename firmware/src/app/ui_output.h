@@ -29,4 +29,7 @@ public:
     virtual bool screenOn() const = 0;
     // Activity: wakes the screen and restarts the idle timer.
     virtual void wake() = 0;
+    // True while the UI does heavy continuous work (e.g. a streaming view) and wants the
+    // CPU at full speed.
+    virtual bool needsFullSpeed() const { return false; }
 };
