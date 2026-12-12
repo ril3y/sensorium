@@ -35,6 +35,7 @@ public:
     int read(uint8_t* buf, size_t len) override;
     size_t write(const uint8_t* buf, size_t len) override;
     size_t maxWrite() const override;
+    uint32_t rxDropped() const override;
 
     const char* deviceName() const { return devName_; }
     uint16_t mtu() const;

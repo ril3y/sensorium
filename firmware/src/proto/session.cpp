@@ -100,15 +100,16 @@ bool Session::writeAll(const uint8_t* p, size_t n) {
     // on the next frame) rather than freeze every link behind this one.
     size_t chunk = t_.maxWrite();
     uint32_t idleSince = 0;
+    bool idle = false;
     while (n) {
         size_t w = t_.write(p, n < chunk ? n : chunk);
         if (w == 0) {
-            if (!idleSince) idleSince = millis() | 1;
+            if (!idle) { idle = true; idleSince = millis(); }
             else if (millis() - idleSince > 2000) { txAbandoned_++; return false; }
             vTaskDelay(1);
             continue;
         }
-        idleSince = 0;
+        idle = false;
         p += w;
         n -= w;
     }

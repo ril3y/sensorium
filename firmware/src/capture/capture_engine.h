@@ -13,6 +13,7 @@ class AudioAcquisition;
 
 struct Marker {
     uint64_t idx;        // absolute sample index in the audio acquisition ring
+    uint32_t gen;        // acquisition generation idx belongs to (indices restart on rate change)
     int64_t  tUs;        // device time (esp_timer), for captures not taken from the ring
     char label[24];
 };
@@ -22,6 +23,7 @@ struct CaptureInfo {
     const char* sensor = "mic";      // "mic" (ring-based) or "imu" (streamed from the chip)
     uint8_t  channels = 1;           // int16 values per frame (interleaved)
     bool     fromRing = true;        // startIdx refers to the audio ring
+    uint32_t gen = 0;                // acquisition generation startIdx belongs to
     float    lsbPerUnit[2] = {0, 0}; // imu: accel LSB per g, gyro LSB per dps
     uint32_t id = 0;
     uint64_t startIdx = 0;
@@ -103,7 +105,7 @@ public:
         for (size_t i = 0; i < markerCount_; ++i) {
             const Marker& m = markers_[i];
             if (info_.fromRing) {
-                if (m.idx >= info_.startIdx && m.idx < end)
+                if (m.gen == info_.gen && m.idx >= info_.startIdx && m.idx < end)
                     fn(m, (m.idx - info_.startIdx) * 1000.0f / info_.rateHz);
             } else if (m.tUs >= info_.t0Us && m.tUs < info_.t0Us + spanUs) {
                 fn(m, (m.tUs - info_.t0Us) / 1000.0f);

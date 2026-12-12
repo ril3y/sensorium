@@ -43,9 +43,12 @@ void error(JsonDocument& resp, const char* msg) {
 
 }  // namespace
 
+Mic* CommandHandler::usableMic() const { return acq_.ready() ? board_.mic() : nullptr; }
+
 void CommandHandler::handle(Session& s, JsonDocument& req, JsonDocument& resp) {
     const char* cmd = req["cmd"] | "";
     resp["ok"] = true;
+    if (gov_) gov_->boost();   // every request runs at full speed
     if      (!strcmp(cmd, "hello") || !strcmp(cmd, "get_caps")) hello(resp);
     else if (!strcmp(cmd, "status"))    status(s, resp);
     else if (!strcmp(cmd, "configure")) configure(req, resp);
@@ -86,7 +89,7 @@ void CommandHandler::hello(JsonDocument& resp) {
     // Sensors: only those present. ops: "capture" = time-window capture with analysis,
     // "read" = instantaneous value via the read command.
     JsonObject sensors = resp["sensors"].to<JsonObject>();
-    if (Mic* m = board_.mic()) {
+    if (Mic* m = usableMic()) {
         JsonObject o = sensors["mic"].to<JsonObject>();
         o["kind"] = "audio";
         o["part"] = m->name();
@@ -242,6 +245,7 @@ void CommandHandler::status(Session& s, JsonDocument& resp) {
     }
     resp["crc_errors"] = s.crcErrors();
     resp["tx_abandoned"] = s.txAbandoned();
+    resp["rx_dropped"] = s.transport().rxDropped();
     if (ui_) {
         JsonObject sc = resp["screen"].to<JsonObject>();
         sc["on"] = ui_->screenOn();
@@ -284,7 +288,7 @@ void CommandHandler::configure(JsonDocument& req, JsonDocument& resp) {
         long t = scr["timeout_s"];
         if (t < 0 || t > 86400) return error(resp, "screen.timeout_s must be 0 (never) to 86400");
     }
-    Mic* m = board_.mic();
+    Mic* m = usableMic();
     Imu* im = board_.imu();
     if (!mic.isNull() && !m) return error(resp, "no mic");
     if (!imu.isNull() && !im) return error(resp, "no imu");
@@ -373,7 +377,7 @@ void CommandHandler::readPower(JsonObject o) {
 }
 
 bool CommandHandler::micLevelDb(uint32_t windowMs, float& rmsDb, float& peakDb) {
-    if (!board_.mic() || !acq_.running()) return false;
+    if (!usableMic() || !acq_.running()) return false;
     const uint32_t rate = acq_.rateHz();
     size_t n = (uint64_t)rate * windowMs / 1000;
     uint64_t head = acq_.head();
@@ -435,7 +439,7 @@ void CommandHandler::read(JsonDocument& req, JsonDocument& resp) {
     // Unknown ids are an error, so typos don't silently return nothing.
     for (JsonVariantConst v : want) {
         const char* id = v | "";
-        bool known = (!strcmp(id, "mic") && board_.mic()) || (!strcmp(id, "imu") && board_.imu()) ||
+        bool known = (!strcmp(id, "mic") && usableMic()) || (!strcmp(id, "imu") && board_.imu()) ||
                      (!strcmp(id, "battery") && board_.power()) || !strcmp(id, "chip") ||
                      (!strcmp(id, "buttons") && board_.buttonCount() > 0);
         if (!known) {
@@ -485,7 +489,7 @@ void CommandHandler::read(JsonDocument& req, JsonDocument& resp) {
         JsonObject o = resp["buttons"].to<JsonObject>();
         for (int i = 0; i < board_.buttonCount(); ++i) o[board_.buttonName(i)] = board_.buttonDown(i);
     }
-    if (board_.mic() && wanted("mic")) readMicLevel(resp["mic"].to<JsonObject>(), req["window_ms"] | 100);
+    if (usableMic() && wanted("mic")) readMicLevel(resp["mic"].to<JsonObject>(), req["window_ms"] | 100);
     if (wanted("chip")) readChip(resp["chip"].to<JsonObject>());
 }
 
@@ -610,7 +614,7 @@ void CommandHandler::capture(JsonDocument& req, JsonDocument& resp) {
     const char* sensor = req["sensor"] | "mic";
     if (!strcmp(sensor, "imu")) return captureImu(req, resp);
     if (strcmp(sensor, "mic")) return error(resp, "unknown sensor for capture (mic, imu)");
-    if (!board_.mic()) return error(resp, "no mic");
+    if (!usableMic()) return error(resp, "no mic");
     AnalysisReq a;
     if (!parseAnalysis(req, resp, a)) return;
     uint32_t dur = req["duration_ms"] | 1000;

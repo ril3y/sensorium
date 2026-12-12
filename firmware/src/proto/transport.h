@@ -18,4 +18,6 @@ public:
     virtual size_t write(const uint8_t* buf, size_t len) = 0;
     // Largest write the link handles in one go (BLE: MTU - 3). Session chunks to this.
     virtual size_t maxWrite() const { return 4096; }
+    // Received bytes thrown away because the receive buffer was full (0 if it can't happen).
+    virtual uint32_t rxDropped() const { return 0; }
 };

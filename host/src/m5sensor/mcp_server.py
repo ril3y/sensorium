@@ -12,6 +12,7 @@ from typing import Any, Literal
 from mcp.server.mcpserver import MCPServer
 
 from . import storage
+from .client import DeviceError
 from .compare import compare_results
 from .devices import Device, DeviceManager, auto_connect
 from .transport import DEFAULT_BAUD
@@ -317,6 +318,11 @@ def get_raw(format: Literal["wav", "npy", "csv"] | None = None, path: str | None
     d = _dev(device)
     samples, meta = d.client.fetch()
     st = d.client.request("status").get("capture", {})
+    # Scale, channel names, timestamps and markers come from status: make sure it still
+    # describes the capture just downloaded (a watch or another link may have replaced it).
+    if st.get("id") != meta.get("capture_id"):
+        raise DeviceError("a new capture replaced the downloaded one before its details were "
+                          "read; call get_raw again")
     sensor = meta.get("sensor", "mic")
     format = format or ("wav" if sensor == "mic" else "csv")
     info = {"device": d.id, "board": d.board, "sensor": sensor,

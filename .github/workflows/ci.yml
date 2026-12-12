@@ -5,6 +5,7 @@
 #   tag v*              : the same, then a GitHub release with one merged image per board
 #
 # Flash a merged image with:  esptool.py --chip auto write_flash 0x0 <board>-factory.bin
+# (erases saved settings; to keep them, flash <board>-app.bin at 0x10000 instead)
 name: CI
 
 on:

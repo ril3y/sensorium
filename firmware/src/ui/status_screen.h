@@ -1,4 +1,6 @@
 #pragma once
+
+#include <atomic>
 // Live status screen, run as its own low-priority task. It only reads state other
 // modules publish, so it never blocks acquisition or the protocol.
 //
@@ -169,7 +171,8 @@ private:
     // vibration: the last kFftN accel frames per axis, from the FIFO
     static constexpr uint32_t kVibRate = 1600;
     enum VibState : uint8_t { kVibOff, kVibRunning, kVibHost, kVibError };
-    uint8_t vibState_ = kVibOff;
+    // Written by the UI task (core 1), read by the protocol task's clock governor (core 0).
+    std::atomic<uint8_t> vibState_{kVibOff};
     int16_t vibRing_[3][kFftN];
     size_t vibPos_ = 0, vibFill_ = 0;
     float vibLsbPerG_ = 4096;

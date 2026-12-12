@@ -427,7 +427,8 @@ void StatusScreen::updateSpectrum() {
     const size_t nb = kFftN / 2 + 1;
     const float norm = 16.0f / ((float)kFftN * kFftN);
     for (size_t k = 0; k < nb; ++k) {
-        float p = im_[k] * norm;
+        // norm includes the single-sided x4 (x2 amplitude); DC and Nyquist have no mirror bin.
+        float p = im_[k] * (k == 0 || k == nb - 1 ? norm * 0.25f : norm);
         re_[k] = p;                                   // reuse re_ as this frame's power
         smooth_[k] = 0.6f * smooth_[k] + 0.4f * p;    // steadier for the peak readout
     }
@@ -811,7 +812,7 @@ void StatusScreen::updateVibration() {
         }
         varSum += var / kFftN;
         dsp::realFftPower(re_, im_, kFftN);
-        for (size_t k = 0; k < nb; ++k) pw[k] += im_[k] * norm;
+        for (size_t k = 0; k < nb; ++k) pw[k] += im_[k] * (k == 0 || k == nb - 1 ? norm * 0.25f : norm);
     }
     vibRmsG_ = sqrtf(varSum);
     const bool first = !haveVib_;

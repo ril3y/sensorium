@@ -295,8 +295,13 @@ release with one merged image per board. To flash one without PlatformIO:
 
 ```sh
 pip install esptool
-esptool.py --chip auto write_flash 0x0 m5sticks3-factory.bin
+esptool.py --chip auto write_flash 0x0 m5sticks3-factory.bin   # new board: everything
+esptool.py --chip auto write_flash 0x10000 m5sticks3-app.bin   # update: keeps settings
 ```
+
+The factory image covers the whole start of flash, including the settings area, so it
+**erases saved settings** (device name, screen brightness and timeout, idle CPU clock). To
+update a configured board, flash only the app image at 0x10000, as above.
 
 When adding a board, add its env to the `matrix.env` list in the workflow. The platform and
 libraries are pinned in `platformio.ini` to the versions the firmware is tested with.

@@ -13,6 +13,7 @@ constexpr size_t kRxBufBytes = 4096;
 constexpr uint32_t kNotifyRetryMs = 1000;   // give up on a stalled notify (peer gone / not subscribed)
 
 StreamBufferHandle_t rxBuf = nullptr;       // NimBLE host task writes, protocol task reads
+volatile uint32_t rxDroppedBytes = 0;
 NimBLECharacteristic* txChar = nullptr;
 volatile uint16_t connHandle = BLE_HS_CONN_HANDLE_NONE;
 volatile uint16_t peerMtu = 23;
@@ -38,7 +39,12 @@ class ServerCb : public NimBLEServerCallbacks {
 class RxCb : public NimBLECharacteristicCallbacks {
     void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
         NimBLEAttValue v = c->getValue();
-        if (v.size()) xStreamBufferSend(rxBuf, v.data(), v.size(), 0);   // drops if full
+        // Can't block the NimBLE host task. If the buffer is full (many requests queued behind
+        // a long command), the rest is dropped and counted: the broken frame fails its CRC,
+        // and the host's request times out and can be retried.
+        if (!v.size()) return;
+        size_t sent = xStreamBufferSend(rxBuf, v.data(), v.size(), 0);
+        if (sent < v.size()) rxDroppedBytes = rxDroppedBytes + (v.size() - sent);
     }
 };
 
@@ -77,6 +83,7 @@ bool BleTransport::begin() {
 }
 
 bool BleTransport::connected() const { return connHandle != BLE_HS_CONN_HANDLE_NONE; }
+uint32_t BleTransport::rxDropped() const { return rxDroppedBytes; }
 uint16_t BleTransport::mtu() const { return peerMtu; }
 
 int BleTransport::available() { return rxBuf ? (int)xStreamBufferBytesAvailable(rxBuf) : 0; }
@@ -93,7 +100,8 @@ size_t BleTransport::write(const uint8_t* buf, size_t len) {
     uint32_t start = millis();
     // notify() fails while the controller's buffers are full; wait for them to drain.
     while (!txChar->notify(buf, n, connHandle)) {
-        if (!connected() || millis() - start > kNotifyRetryMs) return len;   // drop
+        if (!connected()) return len;                       // peer gone: discard
+        if (millis() - start > kNotifyRetryMs) return 0;     // stalled: the session gives up on the frame
         vTaskDelay(1);
     }
     return n;

@@ -9,6 +9,7 @@
 // Only the protocol task calls these.
 
 #include <Arduino.h>
+#include <esp_timer.h>
 
 class CpuGovernor {
 public:
@@ -20,7 +21,8 @@ public:
     void begin(uint32_t idleMhz) {
         idleMhz_ = validMhz(idleMhz) ? idleMhz : kMaxMhz;
         cur_ = getCpuFrequencyMhz();
-        lastBusyMs_ = since_ = millis();
+        lastBusyMs_ = millis();
+        since_ = nowMs();
     }
     void setIdleMhz(uint32_t m) {
         if (validMhz(m)) idleMhz_ = m;
@@ -33,7 +35,7 @@ public:
         int i = idx(mhz);
         if (i < 0) return 0;
         uint64_t v = ms_[i];
-        if (i == idx(cur_)) v += millis() - since_;
+        if (i == idx(cur_)) v += nowMs() - since_;
         return v;
     }
     uint32_t currentMhz() const { return cur_; }
@@ -51,8 +53,10 @@ public:
 
 private:
     static int idx(uint32_t m) { return m == 80 ? 0 : m == 160 ? 1 : m == 240 ? 2 : -1; }
+    // 64-bit milliseconds: residency totals must not wrap after 49.7 days like millis().
+    static uint64_t nowMs() { return (uint64_t)esp_timer_get_time() / 1000; }
     void set(uint32_t m) {
-        const uint32_t now = millis();
+        const uint64_t now = nowMs();
         const int i = idx(cur_);
         if (setCpuFrequencyMhz(m)) {
             if (i >= 0) ms_[i] += now - since_;
@@ -60,6 +64,7 @@ private:
             cur_ = m;
         }
     }
-    uint32_t idleMhz_ = kMaxMhz, cur_ = kMaxMhz, lastBusyMs_ = 0, since_ = 0;
+    uint32_t idleMhz_ = kMaxMhz, cur_ = kMaxMhz, lastBusyMs_ = 0;
+    uint64_t since_ = 0;
     uint64_t ms_[3] = {0, 0, 0};
 };

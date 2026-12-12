@@ -3,6 +3,8 @@
     python tools/merge_firmware.py firmware/.pio/build/m5sticks3 m5sticks3-factory.bin
 
 Then flash it with:  esptool.py --chip auto write_flash 0x0 m5sticks3-factory.bin
+The image also covers the settings (NVS) area and erases it. To update a configured board
+and keep its settings, flash only firmware.bin at 0x10000.
 
 The chip (and so the bootloader offset) is read from the bootloader image header, so no
 per-board table is needed. Needs esptool (pip install esptool, or PlatformIO's copy).

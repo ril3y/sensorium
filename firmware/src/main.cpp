@@ -106,6 +106,8 @@ void setup() {
     handler.setImuLease(&imuLease);
 
     if (Mic* m = board().mic()) {
+        // On failure (e.g. no memory for the ring) audio.ready() stays false and the mic is
+        // treated as absent everywhere (hello leaves it out).
         audio.begin(*m, board().caps().micDefaultRateHz, board().caps().ringSamples, kAcqCore);
     }
 
@@ -119,7 +121,7 @@ void setup() {
 
     if (Display* d = board().display()) {
         StatusSources src{};
-        src.audio = board().mic() ? &audio : nullptr;
+        src.audio = audio.ready() ? &audio : nullptr;
         src.captures = &captures;
         src.power = board().power();
         src.board = &board();

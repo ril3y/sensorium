@@ -68,7 +68,7 @@ void CommandHandler::watchesCaps(JsonObject o) {
     JsonObject m = o["metrics"].to<JsonObject>();
     for (int i = 0; i < kMetricCount; ++i) {
         const MetricInfo& mi = kMetrics[i];
-        bool have = mi.sensor == kWMic ? board_.mic() != nullptr : board_.imu() != nullptr;
+        bool have = mi.sensor == kWMic ? usableMic() != nullptr : board_.imu() != nullptr;
         if (!have) continue;
         JsonObject e = m[mi.name].to<JsonObject>();
         e["sensor"] = mi.sensor == kWMic ? "mic" : "imu";
@@ -152,7 +152,7 @@ void CommandHandler::watch(JsonDocument& req, JsonDocument& resp) {
     int mi = metricByName(metricName);
     if (mi < 0) return error(resp, "unknown metric (see hello watch.metrics)");
     const MetricInfo& info = kMetrics[mi];
-    if (info.sensor == kWMic && !board_.mic()) return error(resp, "no mic");
+    if (info.sensor == kWMic && !usableMic()) return error(resp, "no mic");
     if (info.sensor == kWImu && !board_.imu()) return error(resp, "no imu");
     if (req["threshold"].isNull()) return error(resp, "threshold is required");
     const char* dir = req["direction"] | "above";
@@ -183,7 +183,7 @@ void CommandHandler::watch(JsonDocument& req, JsonDocument& resp) {
         c.set(cap);
         if (c["sensor"].isNull()) c["sensor"] = info.sensor == kWMic ? "mic" : "imu";
         const char* cs = c["sensor"] | "";
-        if (!strcmp(cs, "mic") && !board_.mic()) return error(resp, "capture: no mic");
+        if (!strcmp(cs, "mic") && !usableMic()) return error(resp, "capture: no mic");
         if (!strcmp(cs, "imu") && !board_.imu()) return error(resp, "capture: no imu");
         if (strcmp(cs, "mic") && strcmp(cs, "imu")) return error(resp, "capture.sensor must be mic or imu");
         uint32_t d = c["duration_ms"] | 1000;

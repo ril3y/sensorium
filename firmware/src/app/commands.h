@@ -42,6 +42,8 @@ private:
     void power(JsonDocument& req, JsonDocument& resp);
     void readMicLevel(JsonObject out, uint32_t windowMs);
     void readChip(JsonObject out);
+    // The mic, only if its acquisition is running (ring allocated): else treat it as absent.
+    class Mic* usableMic() const;
     class CpuGovernor* gov_ = nullptr;
     bool micLevelDb(uint32_t windowMs, float& rmsDb, float& peakDb);
 

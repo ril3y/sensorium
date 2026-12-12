@@ -9,16 +9,20 @@ bool AudioAcquisition::begin(Mic& mic, uint32_t rateHz, size_t ringSamples, int 
     if (!ring_.begin(ringSamples)) return false;
     if (!mic_->begin(rateHz)) return false;
     rate_ = rateHz;
-    return startTask();
+    ready_ = startTask();
+    return ready_;
 }
 
 bool AudioAcquisition::setRate(uint32_t rateHz) {
+    if (!ready_) return false;     // never set up (no ring): nothing to restart
     stopTask();
     bool ok = mic_->begin(rateHz);
     if (ok) rate_ = rateHz;
     else mic_->begin(rate_);       // fall back to the previous rate
     ring_.reset();
-    startTask();
+    gen_ = gen_ + 1;
+    // Without its task the mic is stopped: report failure even if the rate itself was fine.
+    if (!startTask()) return false;
     return ok;
 }
 
