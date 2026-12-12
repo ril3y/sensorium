@@ -49,6 +49,7 @@ void Session::dispatch(const uint8_t* json, size_t len) {
     requests_ = requests_ + 1;
     DeserializationError err = deserializeJson(req, json, len);
     responded_ = false;
+    gen_ = t_.linkGeneration();   // this reply (and any fetch data) is for this peer only
     if (err) {
         resp["ok"] = false;
         resp["error"] = String("bad json: ") + err.c_str();
@@ -65,7 +66,10 @@ void Session::sendResponse(JsonDocument& resp) {
     sendJson(proto::MsgType::Response, resp);
 }
 
-void Session::sendEvent(JsonDocument& ev) { sendJson(proto::MsgType::Event, ev); }
+void Session::sendEvent(JsonDocument& ev) {
+    gen_ = t_.linkGeneration();
+    sendJson(proto::MsgType::Event, ev);
+}
 
 void Session::sendJson(proto::MsgType type, JsonDocument& doc) {
     size_t need = measureJson(doc);
@@ -102,6 +106,7 @@ bool Session::writeAll(const uint8_t* p, size_t n) {
     uint32_t idleSince = 0;
     bool idle = false;
     while (n) {
+        if (t_.linkGeneration() != gen_) { txAbandoned_++; return false; }   // peer changed
         size_t w = t_.write(p, n < chunk ? n : chunk);
         if (w == 0) {
             if (!idle) { idle = true; idleSince = millis(); }

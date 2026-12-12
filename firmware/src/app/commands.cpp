@@ -316,7 +316,9 @@ void CommandHandler::configure(JsonDocument& req, JsonDocument& resp) {
 
     if (!mic["rate"].isNull()) {
         uint32_t r = mic["rate"];
-        if (r != acq_.rateHz() && !acq_.setRate(r)) return error(resp, "mic restart failed");
+        // Same rate but stopped (an earlier restart failed): restart it anyway.
+        if ((r != acq_.rateHz() || !acq_.running()) && !acq_.setRate(r))
+            return error(resp, "mic restart failed (mic stopped; retry configure mic.rate)");
     }
     if (!mic["gain_db"].isNull() && !m->setGainDb(mic["gain_db"])) return error(resp, "gain write failed");
     if (!imu["accel_range_g"].isNull() && !im->setAccelRangeG(imu["accel_range_g"].as<int>()))
@@ -615,6 +617,7 @@ void CommandHandler::capture(JsonDocument& req, JsonDocument& resp) {
     if (!strcmp(sensor, "imu")) return captureImu(req, resp);
     if (strcmp(sensor, "mic")) return error(resp, "unknown sensor for capture (mic, imu)");
     if (!usableMic()) return error(resp, "no mic");
+    if (!acq_.running()) return error(resp, "mic stopped (a restart failed); retry configure mic.rate");
     AnalysisReq a;
     if (!parseAnalysis(req, resp, a)) return;
     uint32_t dur = req["duration_ms"] | 1000;

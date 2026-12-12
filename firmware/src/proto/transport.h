@@ -20,4 +20,7 @@ public:
     virtual size_t maxWrite() const { return 4096; }
     // Received bytes thrown away because the receive buffer was full (0 if it can't happen).
     virtual uint32_t rxDropped() const { return 0; }
+    // Changes whenever the peer changes (connect / disconnect). A reply started for one peer
+    // is abandoned if this moves, so it never reaches the next one. 0 = single fixed peer.
+    virtual uint32_t linkGeneration() const { return 0; }
 };

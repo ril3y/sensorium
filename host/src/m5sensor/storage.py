@@ -24,6 +24,21 @@ def _safe(name: str) -> str:
     return s
 
 
+def _reserve(d: Path, stem: str, fmt: str) -> Path:
+    """Atomically claim a new file name (exclusive create), so concurrent exports never
+    share or overwrite a file. The empty file is then written in place."""
+    n = 0
+    while True:
+        p = d / (f"{stem}.{fmt}" if n == 0 else f"{stem}_{n}.{fmt}")
+        try:
+            fd = os.open(p, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+        except FileExistsError:
+            n += 1
+            continue
+        os.close(fd)
+        return p
+
+
 def save_raw(samples: np.ndarray, rate: int, fmt: str = "wav", path: str | None = None,
              meta: dict | None = None) -> Path:
     """Write samples to `path` (default: a new unique file under captures/) and a .json
@@ -36,9 +51,7 @@ def save_raw(samples: np.ndarray, rate: int, fmt: str = "wav", path: str | None 
         d.mkdir(exist_ok=True)
         dev = _safe(str((meta or {}).get("device") or "device"))
         stem = f"capture_{time.strftime('%Y%m%d_%H%M%S')}_{dev}_{(meta or {}).get('capture_id', 0)}"
-        p, n = d / f"{stem}.{fmt}", 1
-        while p.exists() or p.with_suffix(p.suffix + ".json").exists():   # never overwrite
-            p, n = d / f"{stem}_{n}.{fmt}", n + 1
+        p = _reserve(d, stem, fmt)
     else:
         p = Path(path).expanduser()
         if fmt == "npy" and p.suffix != ".npy":

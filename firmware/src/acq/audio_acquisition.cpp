@@ -16,12 +16,16 @@ bool AudioAcquisition::begin(Mic& mic, uint32_t rateHz, size_t ringSamples, int 
 bool AudioAcquisition::setRate(uint32_t rateHz) {
     if (!ready_) return false;     // never set up (no ring): nothing to restart
     stopTask();
-    bool ok = mic_->begin(rateHz);
-    if (ok) rate_ = rateHz;
-    else mic_->begin(rate_);       // fall back to the previous rate
     ring_.reset();
     gen_ = gen_ + 1;
-    // Without its task the mic is stopped: report failure even if the rate itself was fine.
+    bool ok = mic_->begin(rateHz);
+    if (ok) {
+        rate_ = rateHz;
+    } else if (!mic_->begin(rate_)) {   // fall back to the previous rate
+        return false;                   // the mic is down: leave acquisition stopped
+    }
+    // Without its task the mic is stopped (running() false); a later configure with the
+    // same rate retries the restart.
     if (!startTask()) return false;
     return ok;
 }
@@ -55,6 +59,7 @@ void AudioAcquisition::run() {
     while (!stopReq_) {
         size_t n = mic_->read(block, 256, 50);
         if (n) ring_.write(block, n, esp_timer_get_time());
+        else vTaskDelay(1);   // a stopped driver returns at once: don't spin on this core
     }
     running_ = false;
     vTaskDelete(nullptr);

@@ -78,3 +78,21 @@ def test_send_failure_does_not_leave_a_waiter():
     except OSError:
         pass
     assert c._waiting == {}
+
+
+def test_save_raw_concurrent_default_names_never_collide(tmp_path, monkeypatch):
+    import threading
+    import numpy as np
+    from m5sensor import storage
+    monkeypatch.setenv("M5SENSOR_DATA_DIR", str(tmp_path))
+    x = np.arange(100, dtype=np.int16)
+    out, start = [], threading.Barrier(8)
+
+    def run():
+        start.wait()
+        out.append(storage.save_raw(x, 1000, "npy", None, {"device": "d", "capture_id": 1}))
+
+    ts = [threading.Thread(target=run) for _ in range(8)]
+    for t in ts: t.start()
+    for t in ts: t.join()
+    assert len(set(out)) == 8 and all(np.load(p).shape == (100,) for p in out)

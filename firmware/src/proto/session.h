@@ -42,7 +42,8 @@ public:
 
 private:
     void dispatch(const uint8_t* json, size_t len);
-    bool writeAll(const uint8_t* p, size_t n);   // false: abandoned (peer stopped reading)
+    bool writeAll(const uint8_t* p, size_t n);
+    uint32_t gen_ = 0;   // transport link generation the current reply/event belongs to   // false: abandoned (peer stopped reading)
     void sendJson(proto::MsgType type, JsonDocument& doc);
 
     Transport& t_;

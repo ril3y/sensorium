@@ -17,11 +17,13 @@ volatile uint32_t rxDroppedBytes = 0;
 NimBLECharacteristic* txChar = nullptr;
 volatile uint16_t connHandle = BLE_HS_CONN_HANDLE_NONE;
 volatile uint16_t peerMtu = 23;
+volatile uint32_t connGen = 0;   // bumped on every connect and disconnect
 
 class ServerCb : public NimBLEServerCallbacks {
     void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
         connHandle = info.getConnHandle();
         peerMtu = 23;
+        connGen = connGen + 1;
         // Larger link-layer packets (Data Length Extension, 27 -> 251 bytes) and a short
         // connection interval (7.5-15 ms); the central has the final say on both.
         s->setDataLen(info.getConnHandle(), 251);
@@ -30,6 +32,7 @@ class ServerCb : public NimBLEServerCallbacks {
     void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override {
         connHandle = BLE_HS_CONN_HANDLE_NONE;
         peerMtu = 23;
+        connGen = connGen + 1;
         if (rxBuf) xStreamBufferReset(rxBuf);
         NimBLEDevice::startAdvertising();
     }
@@ -84,6 +87,7 @@ bool BleTransport::begin() {
 
 bool BleTransport::connected() const { return connHandle != BLE_HS_CONN_HANDLE_NONE; }
 uint32_t BleTransport::rxDropped() const { return rxDroppedBytes; }
+uint32_t BleTransport::linkGeneration() const { return connGen; }
 uint16_t BleTransport::mtu() const { return peerMtu; }
 
 int BleTransport::available() { return rxBuf ? (int)xStreamBufferBytesAvailable(rxBuf) : 0; }

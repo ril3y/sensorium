@@ -53,3 +53,14 @@ Tests after the fixes:
 - brownout: 0 reboots in 16 beeps;
 - BLE: 2 full runs;
 - pytest: 12 passed.
+
+## Second round (on 62df108), fixed
+
+| finding | fix |
+|---|---|
+| Failed fallback mic init spins the reader; failed task start leaves `rate_` changed and a same-rate retry a no-op | `setRate` resets the ring first and returns false (acquisition stays stopped) if the fallback also fails. The reader sleeps a tick when a read returns nothing. `configure` restarts at the same rate when acquisition is stopped. `capture` reports "mic stopped" instead of waiting for samples |
+| BLE disconnect mid-fetch: writes count as progress and a reconnect can receive the old transfer | the transport has a link generation, bumped on connect and disconnect. A session records it when a request (or event) starts, and `writeAll` abandons once it changes. On hardware, disconnecting 1 s into a 64000-sample BLE fetch and reconnecting gave the first reply in 89 ms, `tx_abandoned` 0 → 1, and a working capture on the new link |
+| Concurrent default-name exports collide | default names are reserved with an exclusive create (`O_CREAT \| O_EXCL`) and a suffix retry. Test: 8 threads save at once, giving 8 distinct readable files |
+
+Retested: rate changes 8/48/16/16 kHz (running, 0 dropped), perf and watch regressions,
+pytest 13 passed.
