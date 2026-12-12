@@ -1,0 +1,9 @@
+.pio/
+.vscode/
+/graft/
+firmware/local.ini
+host/.venv/
+__pycache__/
+*.pyc
+.DS_Store
+captures/

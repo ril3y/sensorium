@@ -1,0 +1,5 @@
+; Copy to local.ini (gitignored) and set your ports.
+; Find them with: pio device list
+[env:m5stickc_plus]
+upload_port = /dev/cu.usbserial-XXXXXXXXXX
+monitor_port = /dev/cu.usbserial-XXXXXXXXXX

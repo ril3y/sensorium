@@ -1,0 +1,100 @@
+#include "ble_transport.h"
+
+#if M5_HAS_BLE
+
+#include <Arduino.h>
+#include <NimBLEDevice.h>
+#include <esp_mac.h>
+#include <freertos/stream_buffer.h>
+
+namespace {
+
+constexpr size_t kRxBufBytes = 4096;
+constexpr uint32_t kNotifyRetryMs = 1000;   // give up on a stalled notify (peer gone / not subscribed)
+
+StreamBufferHandle_t rxBuf = nullptr;       // NimBLE host task writes, protocol task reads
+NimBLECharacteristic* txChar = nullptr;
+volatile uint16_t connHandle = BLE_HS_CONN_HANDLE_NONE;
+volatile uint16_t peerMtu = 23;
+
+class ServerCb : public NimBLEServerCallbacks {
+    void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
+        connHandle = info.getConnHandle();
+        peerMtu = 23;
+        // Larger link-layer packets (Data Length Extension, 27 -> 251 bytes) and a short
+        // connection interval (7.5-15 ms); the central has the final say on both.
+        s->setDataLen(info.getConnHandle(), 251);
+        s->updateConnParams(info.getConnHandle(), 6, 12, 0, 400);
+    }
+    void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override {
+        connHandle = BLE_HS_CONN_HANDLE_NONE;
+        peerMtu = 23;
+        if (rxBuf) xStreamBufferReset(rxBuf);
+        NimBLEDevice::startAdvertising();
+    }
+    void onMTUChange(uint16_t mtu, NimBLEConnInfo&) override { peerMtu = mtu; }
+};
+
+class RxCb : public NimBLECharacteristicCallbacks {
+    void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
+        NimBLEAttValue v = c->getValue();
+        if (v.size()) xStreamBufferSend(rxBuf, v.data(), v.size(), 0);   // drops if full
+    }
+};
+
+ServerCb serverCb;
+RxCb rxCb;
+
+}  // namespace
+
+bool BleTransport::begin() {
+    rxBuf = xStreamBufferCreate(kRxBufBytes, 1);
+    if (!rxBuf) return false;
+
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_BT);
+    snprintf(devName_, sizeof devName_, "%s-%02X%02X", prefix_, mac[4], mac[5]);
+
+    NimBLEDevice::init(devName_);
+    NimBLEDevice::setMTU(517);
+    NimBLEDevice::setPower(9);   // dBm
+
+    NimBLEServer* srv = NimBLEDevice::createServer();
+    srv->setCallbacks(&serverCb);
+    NimBLEService* svc = srv->createService(ble_uuid::kService);
+    txChar = svc->createCharacteristic(ble_uuid::kTx, NIMBLE_PROPERTY::NOTIFY);
+    NimBLECharacteristic* rx =
+        svc->createCharacteristic(ble_uuid::kRx, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR);
+    rx->setCallbacks(&rxCb);
+
+    NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+    adv->addServiceUUID(ble_uuid::kService);
+    adv->setName(devName_);
+    adv->enableScanResponse(true);
+    return adv->start();
+}
+
+bool BleTransport::connected() const { return connHandle != BLE_HS_CONN_HANDLE_NONE; }
+uint16_t BleTransport::mtu() const { return peerMtu; }
+
+int BleTransport::available() { return rxBuf ? (int)xStreamBufferBytesAvailable(rxBuf) : 0; }
+
+int BleTransport::read(uint8_t* buf, size_t len) {
+    return rxBuf ? (int)xStreamBufferReceive(rxBuf, buf, len, 0) : 0;
+}
+
+size_t BleTransport::maxWrite() const { return peerMtu > 3 ? peerMtu - 3 : 20; }
+
+size_t BleTransport::write(const uint8_t* buf, size_t len) {
+    if (!connected()) return len;                 // nobody listening: discard
+    size_t n = len < maxWrite() ? len : maxWrite();
+    uint32_t start = millis();
+    // notify() fails while the controller's buffers are full; wait for them to drain.
+    while (!txChar->notify(buf, n, connHandle)) {
+        if (!connected() || millis() - start > kNotifyRetryMs) return len;   // drop
+        vTaskDelay(1);
+    }
+    return n;
+}
+
+#endif  // M5_HAS_BLE

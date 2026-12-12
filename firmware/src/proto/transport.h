@@ -1,0 +1,21 @@
+#pragma once
+// A byte-stream link to the host. Serial today; BLE and Wi-Fi implement the same
+// interface later, and a Session runs the protocol over any of them unchanged.
+
+#include <stddef.h>
+#include <stdint.h>
+
+class Transport {
+public:
+    virtual ~Transport() = default;
+    virtual const char* name() const = 0;
+    virtual bool begin() = 0;
+    virtual bool connected() const = 0;
+    // True if connected() reflects a real peer (BLE); false for links that cannot tell (UART).
+    virtual bool reportsConnection() const { return false; }
+    virtual int available() = 0;
+    virtual int read(uint8_t* buf, size_t len) = 0;
+    virtual size_t write(const uint8_t* buf, size_t len) = 0;
+    // Largest write the link handles in one go (BLE: MTU - 3). Session chunks to this.
+    virtual size_t maxWrite() const { return 4096; }
+};
