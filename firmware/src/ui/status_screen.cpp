@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <algorithm>
 
 #include "hal/board.h"
 #include "drivers/display/display.h"
@@ -68,6 +69,11 @@ constexpr AxisMap TILT_SCREEN_Y = {0, -1};
 constexpr float VIB_DB_LO = -90.0f, VIB_DB_HI = -10.0f;   // dB re 1 g (sine peak^2)
 constexpr float VIB_PEAK_MIN_HZ = 5.0f;
 constexpr float VIB_PEAK_SHOW_DB = -60.0f;               // 1 mg; quieter reads "---"
+// A still device's tallest bin is sensor noise, a different bin every frame, and it sits right
+// at VIB_PEAK_SHOW_DB. So a peak must also stand this far above the median bin to be shown,
+// and once shown it stays until it falls below the lower figures.
+constexpr float VIB_PEAK_SNR_ON_DB = 10.0f, VIB_PEAK_SNR_OFF_DB = 7.0f;
+constexpr float VIB_PEAK_HIDE_DB = VIB_PEAK_SHOW_DB - 3.0f;
 constexpr float VIB_VEL_LO_HZ = 10.0f, VIB_VEL_HI_HZ = 1000.0f;
 
 const char* const kViewNames[] = {"level", "spectrum", "motion", "vibration"};
@@ -836,14 +842,23 @@ void StatusScreen::updateVibration() {
     dsp::Peak pk;
     vibPeakBar_ = -1;
     vibPeakDb_ = -120;
+    bool show = false;
     if (dsp::findPeaks(vibSmooth_, nb, binHz, VIB_PEAK_MIN_HZ, &pk, 1) == 1) {
         vibPeakHz_ = pk.freqHz;
         vibPeakDb_ = pk.dbfs;
-        if (vibPeakDb_ >= VIB_PEAK_SHOW_DB) {
+        static float sorted[kFftN / 2 + 1];
+        memcpy(sorted, vibSmooth_ + 1, (nb - 1) * sizeof(float));   // skip DC
+        std::nth_element(sorted, sorted + (nb - 1) / 2, sorted + (nb - 1));
+        const float snr = vibPeakDb_ - dsp::powerToDb(sorted[(nb - 1) / 2]);
+        show = vibPeakShown_
+                   ? vibPeakDb_ >= VIB_PEAK_HIDE_DB && snr >= VIB_PEAK_SNR_OFF_DB
+                   : vibPeakDb_ >= VIB_PEAK_SHOW_DB && snr >= VIB_PEAK_SNR_ON_DB;
+        if (show) {
             vibPeakBar_ = (int)(vibPeakHz_ / fmax * kBars);
             if (vibPeakBar_ >= kBars) vibPeakBar_ = kBars - 1;
         }
     }
+    vibPeakShown_ = show;
 
     // Velocity RMS over 10 Hz..min(1 kHz, Nyquist): integrate a(f) / (2 pi f).
     double sum = 0;

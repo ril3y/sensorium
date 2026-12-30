@@ -180,6 +180,7 @@ private:
     bool haveVib_ = false;
     float vibPeakHz_ = 0, vibPeakDb_ = -120, vibVel_ = 0, vibRmsG_ = 0;
     int vibPeakBar_ = -1;
+    bool vibPeakShown_ = false;
     uint32_t vibOverflows_ = 0;
 
     PowerStatus pwr_;
