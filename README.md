@@ -41,10 +41,12 @@ application logic lives in the agent or script that calls the tools.
 
 Firmware 0.5.0, host 0.4.0, protocol 1. Two boards:
 
-| board | env | chip | sensors | notes |
-|---|---|---|---|---|
-| **M5StickS3** (primary) | `m5sticks3` | ESP32-S3, 8 MB PSRAM | ES8311 mic + speaker, BMI270 IMU, M5PM1 power chip, buttons A, B, power | USB-Serial/JTAG link, power-off with timer/motion wake |
-| M5StickC Plus SE | `m5stickc_plus` | ESP32-PICO-D4 | SPM1423 PDM mic, buzzer, AXP192 | the SE variant has no IMU |
+| | board | env | chip | sensors | notes |
+|---|---|---|---|---|---|
+| <a href="https://shop.m5stack.com/products/m5sticks3-esp32s3-mini-iot-dev-kit"><img src="https://cdn.shopify.com/s/files/1/0056/7689/2250/files/1_f50b328d-f753-4bef-92ec-6f0e8a69e5c0.webp?v=1769049123&width=240" width="120" alt="M5StickS3"></a> | **[M5StickS3](https://shop.m5stack.com/products/m5sticks3-esp32s3-mini-iot-dev-kit)** (primary)<br>[docs](https://docs.m5stack.com/en/core/StickS3) | `m5sticks3` | ESP32-S3, 8 MB PSRAM | ES8311 mic + speaker, BMI270 IMU, M5PM1 power chip, buttons A, B, power | USB-Serial/JTAG link, power-off with timer/motion wake |
+| <a href="https://shop.m5stack.com/products/m5stickc-plus-se-mini-iot-dev-kit-esp32-pico"><img src="https://cdn.shopify.com/s/files/1/0056/7689/2250/files/M5StickC_PLUS_SE_Mini_IoT_Dev_Kit_ESP32-PICO2.webp?v=1784258111&width=240" width="120" alt="M5StickC Plus SE"></a> | [M5StickC Plus SE](https://shop.m5stack.com/products/m5stickc-plus-se-mini-iot-dev-kit-esp32-pico)<br>[docs](https://docs.m5stack.com/en/core/StickC-Plus_SE) | `m5stickc_plus` | ESP32-PICO-D4 | SPM1423 PDM mic, buzzer, AXP192 | the SE variant has no IMU |
+
+Product photos: M5Stack.
 
 Plan, design decisions and milestone history: [docs/project-plan.md](docs/project-plan.md).
 
