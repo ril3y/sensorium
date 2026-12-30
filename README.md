@@ -39,7 +39,7 @@ application logic lives in the agent or script that calls the tools.
 
 ## Status
 
-Firmware 0.5.0, host 0.4.0, protocol 1. Two boards:
+Firmware 0.5.1, host 0.4.0, protocol 1. Two boards:
 
 | | board | env | chip | sensors | notes |
 |---|---|---|---|---|---|
